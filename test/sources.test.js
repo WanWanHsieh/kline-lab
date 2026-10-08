@@ -55,3 +55,26 @@ test('parseDaily 以交易所時區換算日期、略過缺值、成交量換算
   assert.equal(bars[1].time, '2026-10-09');
   assert.equal(bars[1].volume, 7);
 });
+
+test('fetchIndices 第一次失敗時重試，仍失敗則回傳上次成功的資料', async () => {
+  const { fetchIndices } = await import('../lib/sources.js');
+  const realFetch = globalThis.fetch;
+  const ok = JSON.stringify({ msgArray: [{ c: 't00', it: 't', ex: 'tse', z: '100', y: '99', d: '20261008' }] });
+  let calls = 0;
+  try {
+    // 第一次逾時、第二次成功
+    globalThis.fetch = async () => { calls++; if (calls === 1) throw new Error('timeout'); return new Response(ok); };
+    const a = await fetchIndices();
+    assert.equal(calls, 2);
+    assert.equal(a[0].price, 100);
+    assert.equal(a[0].stale, undefined);
+    // 等快取過期後兩次都失敗 → 回傳上次的資料並標記 stale
+    await new Promise((r) => setTimeout(r, 4100));
+    globalThis.fetch = async () => { throw new Error('timeout'); };
+    const b = await fetchIndices();
+    assert.equal(b[0].price, 100);
+    assert.equal(b[0].stale, true);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

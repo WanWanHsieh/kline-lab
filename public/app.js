@@ -3,6 +3,15 @@ import { renderFundamentals, resetFundamentals } from './fundamentals.js';
 import { renderChips, resetChips } from './chips.js';
 import { renderNews, resetNews } from './news.js';
 import { renderLongTerm } from './longterm.js';
+import { renderSummary } from './summary.js';
+
+// 綜合評語用到所有區塊的資料，任何一塊更新（含即時報價）都重算
+function refreshSummary() {
+  renderSummary({
+    symbol: state.symbol, quote: state.quotes.get(state.symbol), bars: state.bars, ind: state.ind,
+    chips: state.chips, fund: state.fund, news: state.news, longterm: state.longterm,
+  });
+}
 
 const $ = (s) => document.querySelector(s);
 const LC = window.LightweightCharts;
@@ -400,6 +409,7 @@ function backtest(current) {
 }
 
 function renderSignals() {
+  refreshSummary();
   const B = state.bars, I = state.ind;
   if (!I || B.length < WARMUP + HORIZON + 20) {
     $('#signals').innerHTML = `<li><span class="k">—</span><span class="v"><span class="d">${B.length ? `歷史資料不足 ${WARMUP + HORIZON + 20} 個交易日，無法計算指標與歷史統計` : '載入中…'}</span></span></li>`;
@@ -542,6 +552,7 @@ async function loadIntraday() {
 }
 
 function renderFund() {
+  refreshSummary();
   renderFundamentals({
     fund: state.fund,
     error: state.fundErr,
@@ -557,6 +568,7 @@ function miniChartOpts() {
   return { ...o, timeScale: { ...o.timeScale, timeVisible: false, rightOffset: 2 }, handleScroll: false, handleScale: false };
 }
 function renderChipsNow() {
+  refreshSummary();
   renderChips({ chips: state.chips, error: state.chipsErr, bars: state.bars, palette, chartOpts: miniChartOpts });
 }
 async function loadChips(sym, seq) {
@@ -573,6 +585,7 @@ async function loadChips(sym, seq) {
 }
 
 function renderLongTermNow() {
+  refreshSummary();
   renderLongTerm({ longterm: state.longterm, error: state.longtermErr, quote: state.quotes.get(state.symbol) });
 }
 async function loadLongTerm(sym, seq) {
@@ -598,6 +611,7 @@ async function loadNews(sym, seq) {
     state.newsErr = e.message;
   }
   renderNews({ news: state.news, error: state.newsErr });
+  refreshSummary();
   if (state.view === 'daily') applyMarkers();
 }
 
@@ -701,7 +715,7 @@ async function poll() {
     if (ir) renderIndices(ir.indices);
     state.err = null;
     state.lastOk = new Date();
-    renderQuote(); renderTickers(); applyLiveQuote();
+    renderQuote(); renderTickers(); applyLiveQuote(); refreshSummary();
     if (state.view === 'intraday' && state.quotes.get(state.symbol)?.marketState === 'open') loadIntraday();
   } catch (e) {
     state.err = e.message;
