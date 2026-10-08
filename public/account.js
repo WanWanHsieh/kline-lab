@@ -38,7 +38,13 @@ function renderButton() {
   const btn = $('#authBtn');
   btn.hidden = !client;
   btn.textContent = user ? (user.email?.split('@')[0] ?? '已登入') : '登入';
-  btn.title = user ? `${user.email}：自選股已同步到雲端，點此登出` : '登入後自選股會存在雲端，換裝置也看得到';
+  btn.title = user ? `${user.email}：自選股已同步到雲端，點此管理帳號` : '登入後自選股會存在雲端，換裝置也看得到';
+  // 視窗內容依登入狀態切換：未登入顯示登入方式，已登入顯示帳號管理
+  $('#authSignedOut').hidden = !!user;
+  $('#authSignedIn').hidden = !user;
+  $('#authTitle').textContent = user ? '我的帳號' : '登入 K線研究室';
+  if (user) $('#authWho').textContent = user.email ?? '';
+  $('#authDeleteConfirm').hidden = true;
 }
 
 // 登入後：雲端清單與本機清單合併後存回雲端
@@ -67,16 +73,33 @@ export async function initAccount({ getLocalWatch, onWatchChange }) {
   });
 
   const dialog = $('#authDialog');
-  $('#authBtn').addEventListener('click', async () => {
-    if (user) {
-      await client.auth.signOut();
-      return;
-    }
+  $('#authBtn').addEventListener('click', () => {
     setStatus('');
+    renderButton();
     dialog.showModal();
-    $('#authEmail').focus();
+    if (!user) $('#authEmail').focus();
   });
   $('#authClose').addEventListener('click', () => dialog.close());
+  $('#authSignOut').addEventListener('click', async () => {
+    await client.auth.signOut();
+    dialog.close();
+  });
+  // 刪除帳號：先在視窗內再確認一次（不用瀏覽器的 confirm）
+  $('#authDelete').addEventListener('click', () => { $('#authDeleteConfirm').hidden = false; });
+  $('#authDeleteCancel').addEventListener('click', () => { $('#authDeleteConfirm').hidden = true; });
+  $('#authDeleteYes').addEventListener('click', async () => {
+    $('#authDeleteYes').disabled = true;
+    setStatus('刪除中…');
+    const { error } = await client.rpc('delete_my_account');
+    $('#authDeleteYes').disabled = false;
+    if (error) {
+      setStatus(`刪除失敗：${error.message}`, true);
+      return;
+    }
+    await client.auth.signOut().catch(() => {}); // 帳號已刪，清掉這台裝置上的登入狀態
+    dialog.close();
+    onChange(null, 'deleted');
+  });
   // 登入後回到同一頁；網址要先加到 Supabase 的 Redirect URLs
   const redirectTo = `${location.origin}${location.pathname}`;
   $('#authGoogle').addEventListener('click', async () => {

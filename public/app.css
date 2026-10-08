@@ -151,6 +151,7 @@ aside{display:flex;flex-direction:column;gap:14px;min-width:0}
 .sig .few{color:var(--warn)}
 .sig-note{margin:12px 0 0;font-size:11px;color:var(--muted)}
 footer{color:var(--muted);font-size:12px;max-width:90ch}
+footer a,dialog.auth .f-note a{color:var(--accent)}
 
 /* fundamentals */
 .fund{padding:16px 18px;display:flex;flex-direction:column;gap:18px}
@@ -247,6 +248,9 @@ dialog.auth .f-note{margin:0 0 14px}
 .auth-row{display:flex;gap:8px;flex-wrap:wrap}
 .auth-row input{flex:1 1 180px;min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--soft);padding:8px 10px}
 .auth-msg{margin:12px 0 0;font-size:13px;min-height:1.2em}
+.btn.danger{border-color:#d93636;color:#d93636}
+.auth-confirm{margin-top:12px;border:1px solid #d93636;border-radius:8px;padding:10px 12px;font-size:13px}
+.auth-confirm p{margin:0 0 8px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:8px 14px;border-radius:8px;font-size:13px;z-index:50;max-width:calc(100vw - 32px)}
 
 /* 技術面解讀 */

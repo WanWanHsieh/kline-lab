@@ -925,6 +925,7 @@ initAccount({
       if (kind === 'remote') toast(`已載入雲端自選股（${state.watch.length} 檔）`);
     }
     if (kind === 'signout') toast('已登出，自選股保留在這台裝置上');
+    if (kind === 'deleted') toast('帳號與雲端資料已刪除');
     if (msg) toast(msg);
   },
 });

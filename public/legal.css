@@ -1,0 +1,9 @@
+/* 隱私權政策、服務條款頁 */
+.legal{max-width:760px;line-height:1.85;font-size:15px}
+.legal h1{font-family:var(--f-display);font-size:28px;margin:8px 0 0;text-wrap:balance}
+.legal h2{font-size:17px;margin:20px 0 0}
+.legal p,.legal ul{margin:6px 0;max-width:68ch}
+.legal ul{padding-left:1.4em}
+.legal li{margin:4px 0}
+.legal a{color:var(--accent)}
+.legal .updated{color:var(--muted);font-size:13px}
