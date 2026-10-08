@@ -106,10 +106,16 @@ export async function initAccount({ getLocalWatch, onWatchChange }) {
     }
     if (!user && prev) onChange(null, 'signout');
   });
-  // 登入連結回來時網址會帶 ?code=，交換完 session 後清掉，保留 #代號
+  // 登入連結回來時網址會帶 ?code=。必須等 Supabase 用它換到 session（getSession 會等初始化完成）
+  // 之後才能清掉網址，太早清掉會讓登入失敗
   if (/[?&](code|error)=/.test(location.search)) {
-    const err = new URLSearchParams(location.search).get('error_description');
-    if (err) { dialog.showModal(); setStatus(`登入失敗：${err}`, true); }
+    const params = new URLSearchParams(location.search);
+    const { data, error } = await client.auth.getSession();
+    const err = params.get('error_description') || (!data?.session && error?.message);
+    if (err) {
+      dialog.showModal();
+      setStatus(`登入失敗：${err}。請在同一個瀏覽器重新登入一次。`, true);
+    }
     history.replaceState(null, '', `${location.pathname}${location.hash}`);
   }
   renderButton();
