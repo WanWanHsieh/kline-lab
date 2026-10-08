@@ -119,6 +119,8 @@ button{cursor:pointer}
 .sw{width:14px;height:3px;border-radius:2px;display:inline-block}
 .legend{font-size:12px;display:flex;flex-wrap:wrap;gap:3px 12px;color:var(--muted);min-height:20px}
 .legend b{color:var(--ink);font-weight:500}
+.legend .evt{font-family:var(--f-body);border-radius:4px;padding:0 6px;background:var(--soft)}
+.evt-conf{color:var(--accent)} .evt-div{color:var(--warn)} .evt-bull{color:var(--up)} .evt-bear{color:var(--down)}
 .chart-wrap{position:relative}
 .chart-main{height:420px;width:100%}
 .chart-sub{height:170px;width:100%}
@@ -192,6 +194,7 @@ table.qt{border-collapse:collapse;font-size:12.5px;width:100%;min-width:520px}
 .qt th{font-family:var(--f-body);font-weight:500;color:var(--muted);font-size:11.5px}
 .qt th:first-child,.qt td:first-child{text-align:left}
 .qt tr.latest td{font-weight:500;background:var(--soft)}
+.qt caption{caption-side:bottom;text-align:left;font-size:11px;color:var(--muted);padding-top:6px;font-family:var(--f-body)}
 
 ol.conf{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .conf li{display:grid;grid-template-columns:118px minmax(0,1fr) minmax(0,260px);gap:6px 18px;padding:12px 0;border-top:1px solid var(--line)}

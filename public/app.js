@@ -2,6 +2,7 @@ import { compute, crossed, mergeLive } from './indicators.js';
 import { renderFundamentals, resetFundamentals } from './fundamentals.js';
 import { renderChips, resetChips } from './chips.js';
 import { renderNews, resetNews } from './news.js';
+import { renderLongTerm } from './longterm.js';
 
 const $ = (s) => document.querySelector(s);
 const LC = window.LightweightCharts;
@@ -23,6 +24,8 @@ const state = {
   chips: null,       // /api/chips 回應
   chipsErr: null,
   news: null,        // /api/news 回應
+  longterm: null,    // /api/longterm 回應
+  longtermErr: null,
   newsErr: null,
   twiiBars: null,    // 加權指數日 K，用來算法說會後相對大盤
   view: 'daily',
@@ -101,6 +104,7 @@ function baseOpts() {
 const main = LC.createChart($('#main'), baseOpts());
 const sub = LC.createChart($('#sub'), baseOpts());
 let mainReg = [], subReg = [];
+let candle = null; // 日 K 的 K 棒 series，用來放事件標記
 let syncing = false;
 function link(a, b) {
   a.timeScale().subscribeVisibleLogicalRangeChange((r) => {
@@ -129,6 +133,7 @@ function priceFormat() {
 
 function drawDaily() {
   clear(main, mainReg); clear(sub, subReg);
+  candle = null;
   main.applyOptions(baseOpts()); sub.applyOptions(baseOpts());
   if (!state.bars.length) return;
   const p = palette(), pf = priceFormat(), B = () => state.bars, I = () => state.ind;
@@ -146,7 +151,7 @@ function drawDaily() {
   if ($('#o-boll').checked) {
     ['up', 'mid', 'dn'].forEach((k) => add(main, mainReg, 'Line', { ...quiet, color: p.boll, lineWidth: 1, lineStyle: k === 'mid' ? 2 : 0, priceFormat: pf }, (i) => pt(I().bb[k][i], i)));
   }
-  add(main, mainReg, 'Candlestick', {
+  candle = add(main, mainReg, 'Candlestick', {
     upColor: p.up, downColor: p.down, borderUpColor: p.up, borderDownColor: p.down, wickUpColor: p.up, wickDownColor: p.down, priceFormat: pf,
   }, (i) => { const b = B()[i]; return { time: b.time, open: b.open, high: b.high, low: b.low, close: b.close }; });
   ['ma5', 'ma20', 'ma60'].forEach((k) => {
@@ -170,6 +175,60 @@ function drawDaily() {
     [80, 20].forEach((v) => s.createPriceLine({ price: v, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true }));
   }
   fill(mainReg); fill(subReg);
+  applyMarkers();
+}
+
+/* ---------- K 線事件標記：法說會、除權息、新聞 ---------- */
+// 把事件日期對到當天或之後的第一個交易日；超過最後一根 K 棒（未來事件）就不標
+function toBarDate(d) {
+  if (state.idx.has(d)) return d;
+  return state.bars.find((b) => b.time > d)?.time ?? null;
+}
+function localDate(iso) {
+  return new Date(iso).toLocaleDateString('en-CA', { timeZone: isTwSym(state.symbol) ? 'Asia/Taipei' : 'America/New_York' });
+}
+function buildEvents() {
+  const ev = new Map(); // 交易日 -> [{kind, text}]
+  const push = (date, item) => {
+    const d = date && toBarDate(date);
+    if (!d) return;
+    if (!ev.has(d)) ev.set(d, []);
+    ev.get(d).push(item);
+  };
+  for (const c of state.fund?.conferences?.data ?? []) {
+    if (c.earnings) push(c.date, { kind: 'conf', text: `法說會 ${c.date.slice(5)}：${c.summary.slice(0, 40)}${c.summary.length > 40 ? '…' : ''}` });
+  }
+  for (const d of state.longterm?.dividends?.data ?? []) {
+    const what = [d.cash > 0 && `現金 ${+d.cash.toFixed(3)} 元`, d.stock > 0 && `股票 ${+d.stock.toFixed(3)} 元`].filter(Boolean).join('、') || d.type;
+    push(d.exDate, { kind: 'div', text: `除權息：${what}` });
+  }
+  const news = new Map();
+  for (const n of state.news?.items ?? []) {
+    const d = toBarDate(localDate(n.date));
+    if (!d) continue;
+    if (!news.has(d)) news.set(d, { bullish: 0, bearish: 0, neutral: 0 });
+    news.get(d)[n.sentiment]++;
+  }
+  for (const [d, c] of news) {
+    if (c.bullish || c.bearish) push(d, { kind: c.bullish > c.bearish ? 'bull' : c.bearish > c.bullish ? 'bear' : 'mixed', text: `新聞：利多 ${c.bullish}、利空 ${c.bearish}、中性 ${c.neutral}` });
+  }
+  return ev;
+}
+let eventsByDate = new Map();
+function applyMarkers() {
+  if (!candle) return;
+  eventsByDate = $('#o-evt').checked ? buildEvents() : new Map();
+  const p = palette(), markers = [];
+  for (const [time, list] of [...eventsByDate].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    for (const e of list) {
+      if (e.kind === 'conf') markers.push({ time, position: 'aboveBar', color: p.accent, shape: 'square', text: '法' });
+      else if (e.kind === 'div') markers.push({ time, position: 'belowBar', color: p.warn, shape: 'circle', text: '息' });
+      else if (e.kind === 'bull') markers.push({ time, position: 'belowBar', color: p.up, shape: 'arrowUp' });
+      else if (e.kind === 'bear') markers.push({ time, position: 'aboveBar', color: p.down, shape: 'arrowDown' });
+      else markers.push({ time, position: 'aboveBar', color: p.muted, shape: 'circle' });
+    }
+  }
+  candle.setMarkers(markers);
 }
 
 function setRange() {
@@ -243,6 +302,8 @@ function renderLegend(i) {
   [['ma5', 'MA5'], ['ma20', 'MA20'], ['ma60', 'MA60']].forEach(([k, lab]) => {
     if ($('#o-' + k).checked) h += `<span style="color:var(--${k})">${lab} ${fp(I[k][i], ref)}</span>`;
   });
+  const evs = eventsByDate.get(b.time);
+  if (evs) h += evs.map((e) => `<span class="evt evt-${e.kind}">${esc(e.text)}</span>`).join('');
   $('#legend').innerHTML = h;
   let s;
   if (state.sub === 'macd') s = `<span style="color:var(--ma5)">DIF ${f2(I.macd.dif[i])}</span><span style="color:var(--ma20)">DEA ${f2(I.macd.dea[i])}</span><span class="${tone(I.macd.hist[i])}">OSC ${f2(I.macd.hist[i])}</span>`;
@@ -511,6 +572,22 @@ async function loadChips(sym, seq) {
   if (state.fund) renderFund(); // 季報摘要改用證交所本益比
 }
 
+function renderLongTermNow() {
+  renderLongTerm({ longterm: state.longterm, error: state.longtermErr, quote: state.quotes.get(state.symbol) });
+}
+async function loadLongTerm(sym, seq) {
+  try {
+    const d = await api(`/api/longterm?symbol=${encodeURIComponent(sym)}`);
+    if (seq !== state.loadSeq) return;
+    state.longterm = d;
+  } catch (e) {
+    if (seq !== state.loadSeq) return;
+    state.longtermErr = e.message;
+  }
+  renderLongTermNow();
+  if (state.view === 'daily') applyMarkers();
+}
+
 async function loadNews(sym, seq) {
   try {
     const n = await api(`/api/news?symbol=${encodeURIComponent(sym)}`);
@@ -521,6 +598,7 @@ async function loadNews(sym, seq) {
     state.newsErr = e.message;
   }
   renderNews({ news: state.news, error: state.newsErr });
+  if (state.view === 'daily') applyMarkers();
 }
 
 async function loadFundamentals(sym, seq) {
@@ -538,6 +616,7 @@ async function loadFundamentals(sym, seq) {
     state.fundErr = e.message;
   }
   renderFund();
+  if (state.view === 'daily') applyMarkers();
 }
 
 async function selectSymbol(sym) {
@@ -546,13 +625,15 @@ async function selectSymbol(sym) {
   state.symbol = sym;
   history.replaceState(null, '', '#' + sym);
   state.bars = []; state.ind = null; state.hist = null; state.intra = null; lastPrice = null;
-  state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null; state.news = null; state.newsErr = null;
+  state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null; state.news = null; state.newsErr = null; state.longterm = null; state.longtermErr = null;
   clear(main, mainReg); clear(sub, subReg);
   showChartMsg('載入中…');
   renderTickers(); renderQuote(); renderLegend(null); renderSignals(); $('#stats').innerHTML = '';
   resetFundamentals(); resetChips(); resetNews(); renderFund(); renderChipsNow();
   renderNews({ news: null });
+  renderLongTermNow();
   loadNews(sym, seq);
+  loadLongTerm(sym, seq);
   loadFundamentals(sym, seq);
   loadChips(sym, seq);
 
@@ -563,6 +644,7 @@ async function selectSymbol(sym) {
   const q = qr.status === 'fulfilled' ? qr.value.quotes[0] : null;
   if (q && !q.error) state.quotes.set(sym, q);
   renderQuote(); renderTickers();
+  if (state.longterm) renderLongTermNow(); // 長期體質比報價先回來時，補算殖利率
 
   if (hr.status === 'rejected') {
     showChartMsg(q?.error || hr.reason.message);

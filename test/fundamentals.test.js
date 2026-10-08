@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMonthly, buildQuarterlyFinmind, parseConferences, buildInstitutional, buildMargin } from '../lib/fundamentals.js';
+import { buildMonthly, buildQuarterlyFinmind, parseConferences, buildInstitutional, buildMargin, buildDividends, buildCashflow, buildBalance } from '../lib/fundamentals.js';
 import { confReaction } from '../public/fundamentals.js';
 
 test('buildMonthly 計算月增、年增與今年累計年增', () => {
@@ -84,4 +84,56 @@ test('buildMargin 計算單日增減', () => {
   const [m] = buildMargin([{ date: '2026-10-07', MarginPurchaseTodayBalance: 30278, MarginPurchaseYesterdayBalance: 30500, ShortSaleTodayBalance: 50, ShortSaleYesterdayBalance: 49 }]);
   assert.equal(m.marginChange, -222);
   assert.equal(m.shortChange, 1);
+});
+
+test('buildDividends 對應股利政策、計算殖利率與填息天數，排除無股利紀錄', () => {
+  const bars = ['2026-07-01', '2026-07-02', '2026-07-03', '2026-07-06', '2026-07-07'].map((time, i) => ({ time, close: [100, 97, 98, 101, 99][i] }));
+  const events = [
+    { date: '2026-07-02', before_price: 100, reference_price: 97, stock_and_cache_dividend: 3, stock_or_cache_dividend: '息' },
+    { date: '2026-07-06', before_price: 105, reference_price: 104, stock_and_cache_dividend: 1, stock_or_cache_dividend: '息' },
+    { date: '2026-07-03', before_price: 98, reference_price: 98, stock_and_cache_dividend: 0.7, stock_or_cache_dividend: '權' },
+  ];
+  const policies = [{ year: '114年', CashEarningsDistribution: 3, CashStatutorySurplus: 0, StockEarningsDistribution: 0, StockStatutorySurplus: 0, CashExDividendTradingDate: '2026-07-02', StockExDividendTradingDate: '' }];
+  const [late, early] = buildDividends(events, policies, bars);
+  assert.equal(early.exDate, '2026-07-02');
+  assert.equal(early.period, '114年');
+  assert.equal(early.yield, 0.03);
+  assert.equal(early.fillDays, 3); // 07-02 起第 3 根（07-06 收 101）回到 100
+  assert.equal(late.fillDays, null); // 一直沒回到 105
+  assert.equal(late.daysSince, 2);
+  assert.equal(late.cash, 1); // 沒有對應政策時用除權息結果的金額
+});
+
+test('buildCashflow 把年初累計數換算成單季', () => {
+  const rows = [
+    ['2026-03-31', 100, -40], ['2026-06-30', 250, -100], ['2025-12-31', 400, -150], ['2025-09-30', 280, -110],
+  ].flatMap(([date, ocf, capex]) => [
+    { date, type: 'CashFlowsFromOperatingActivities', value: ocf },
+    { date, type: 'PropertyAndPlantAndEquipment', value: capex },
+  ]);
+  const list = buildCashflow(rows, [{ endDate: '2026-06-30', netIncome: 120 }]);
+  // 2025 Q3 缺 Q2 的累計數，無法換算而排除；2025 Q4 有 Q3 可減，照常計算
+  assert.deepEqual(list.map((c) => c.label), ['2025 Q4', '2026 Q1', '2026 Q2']);
+  const q2 = list.at(-1);
+  assert.equal(q2.ocf, 150);
+  assert.equal(q2.capex, -60);
+  assert.equal(q2.fcf, 90);
+  assert.equal(q2.ocfToNi, 1.25);
+  assert.equal(list[0].ocf, 120); // 400 - 280
+});
+
+test('buildBalance 計算負債比、流動比率與近四季 ROE', () => {
+  const dates = ['2025-03-31', '2025-06-30', '2025-09-30', '2025-12-31', '2026-03-31'];
+  const rows = dates.flatMap((date, i) => [
+    { date, type: 'TotalAssets', value: 1000 }, { date, type: 'Liabilities', value: 400 },
+    { date, type: 'CurrentAssets', value: 300 }, { date, type: 'CurrentLiabilities', value: 150 },
+    { date, type: 'EquityAttributableToOwnersOfParent', value: 500 + i * 25 },
+  ]);
+  const q = dates.map((endDate) => ({ endDate, netIncome: 30 }));
+  const list = buildBalance(rows, q);
+  assert.equal(list[0].roe, null); // 不滿四季
+  const L = list.at(-1);
+  assert.equal(L.debtRatio, 0.4);
+  assert.equal(L.currentRatio, 2);
+  assert.equal(L.roe, 120 / ((600 + 500) / 2));
 });

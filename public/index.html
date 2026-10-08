@@ -74,6 +74,7 @@
         <label><input type="checkbox" id="o-ma20" checked><span class="sw" style="background:var(--ma20)"></span>MA20</label>
         <label><input type="checkbox" id="o-ma60" checked><span class="sw" style="background:var(--ma60)"></span>MA60</label>
         <label><input type="checkbox" id="o-boll"><span class="sw" style="background:var(--boll)"></span>布林 (20, 2)</label>
+        <label title="■ 法 = 財報法說會　● 息 = 除權息　▲▼ = 當天新聞偏利多／利空（由標題判斷）"><input type="checkbox" id="o-evt" checked>事件標記</label>
         <label><input type="checkbox" id="o-vol" checked>成交量</label>
       </div>
       <div class="legend num" id="legend"></div>
@@ -190,6 +191,31 @@
       <ol class="conf" id="confList"></ol>
       <button class="btn more" id="confMore" type="button" hidden>顯示全部</button>
     </section>
+  </section>
+
+  <section class="card fund" aria-labelledby="ltTitle">
+    <header class="fund-head">
+      <h2 id="ltTitle">長期體質</h2>
+      <span class="src" id="ltSrc"></span>
+    </header>
+    <section class="f-block" aria-labelledby="divTitle">
+      <h3 id="divTitle">股利與填息 <span class="asof" id="divAsOf"></span></h3>
+      <p class="f-sum" id="divSum">載入中…</p>
+      <div class="tscroll"><table class="qt num" id="divTable"></table></div>
+    </section>
+    <div class="fund-grid">
+      <section class="f-block" aria-labelledby="cfTitle">
+        <h3 id="cfTitle">現金流量 <span class="asof" id="cfAsOf"></span></h3>
+        <p class="f-sum" id="cfSum">載入中…</p>
+        <div class="tscroll"><table class="qt num" id="cfTable"></table></div>
+      </section>
+      <section class="f-block" aria-labelledby="bsTitle">
+        <h3 id="bsTitle">財務體質 <span class="asof" id="bsAsOf"></span></h3>
+        <p class="f-sum" id="bsSum">載入中…</p>
+        <div class="tscroll"><table class="qt num" id="bsTable"></table></div>
+        <p class="f-note">金融業（銀行、保險）的負債比本來就很高，不適用一般產業的判斷方式。</p>
+      </section>
+    </div>
   </section>
 
   <footer>
