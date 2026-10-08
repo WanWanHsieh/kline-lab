@@ -108,6 +108,21 @@
     </aside>
   </div>
 
+  <section class="card fund" aria-labelledby="newsTitle">
+    <header class="fund-head">
+      <h2 id="newsTitle">近期新聞 <span class="asof" id="newsAsOf"></span></h2>
+      <span class="src">資料來源：Google 新聞</span>
+    </header>
+    <div class="f-block">
+      <p class="f-sum news-sum" id="newsSum">載入中…</p>
+      <p class="f-sum news-ai" id="newsAi" hidden></p>
+      <div class="tabs" id="newsTabs" role="group" aria-label="新聞分類" hidden></div>
+      <ul class="news" id="newsList"></ul>
+      <button class="btn more" id="newsMore" type="button" hidden></button>
+      <p class="f-note"><span id="newsMethod"></span> 利多／利空只判斷新聞標題對這家公司是正面或負面消息，不是股價預測，也不是買賣建議；好消息出來後股價下跌也很常見。</p>
+    </div>
+  </section>
+
   <section class="card fund" aria-labelledby="chipsTitle">
     <header class="fund-head">
       <h2 id="chipsTitle">評價與籌碼</h2>

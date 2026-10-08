@@ -1,6 +1,7 @@
 import { compute, crossed, mergeLive } from './indicators.js';
 import { renderFundamentals, resetFundamentals } from './fundamentals.js';
 import { renderChips, resetChips } from './chips.js';
+import { renderNews, resetNews } from './news.js';
 
 const $ = (s) => document.querySelector(s);
 const LC = window.LightweightCharts;
@@ -21,6 +22,8 @@ const state = {
   fundErr: null,
   chips: null,       // /api/chips 回應
   chipsErr: null,
+  news: null,        // /api/news 回應
+  newsErr: null,
   twiiBars: null,    // 加權指數日 K，用來算法說會後相對大盤
   view: 'daily',
   sub: 'macd',
@@ -508,6 +511,18 @@ async function loadChips(sym, seq) {
   if (state.fund) renderFund(); // 季報摘要改用證交所本益比
 }
 
+async function loadNews(sym, seq) {
+  try {
+    const n = await api(`/api/news?symbol=${encodeURIComponent(sym)}`);
+    if (seq !== state.loadSeq) return;
+    state.news = n;
+  } catch (e) {
+    if (seq !== state.loadSeq) return;
+    state.newsErr = e.message;
+  }
+  renderNews({ news: state.news, error: state.newsErr });
+}
+
 async function loadFundamentals(sym, seq) {
   try {
     const [f] = await Promise.all([
@@ -531,11 +546,13 @@ async function selectSymbol(sym) {
   state.symbol = sym;
   history.replaceState(null, '', '#' + sym);
   state.bars = []; state.ind = null; state.hist = null; state.intra = null; lastPrice = null;
-  state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null;
+  state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null; state.news = null; state.newsErr = null;
   clear(main, mainReg); clear(sub, subReg);
   showChartMsg('載入中…');
   renderTickers(); renderQuote(); renderLegend(null); renderSignals(); $('#stats').innerHTML = '';
-  resetFundamentals(); resetChips(); renderFund(); renderChipsNow();
+  resetFundamentals(); resetChips(); resetNews(); renderFund(); renderChipsNow();
+  renderNews({ news: null });
+  loadNews(sym, seq);
   loadFundamentals(sym, seq);
   loadChips(sym, seq);
 
@@ -612,6 +629,11 @@ async function poll() {
   timer = setTimeout(poll, state.err ? 10000 : open ? 5000 : 60000);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+// 手動改網址的 #代號、或瀏覽器上一頁／下一頁時切換股票
+window.addEventListener('hashchange', () => {
+  const s = decodeURIComponent(location.hash.slice(1)).toUpperCase();
+  if (/^[A-Z0-9.^\-]{1,15}$/.test(s) && s !== state.symbol) selectSymbol(s);
+});
 
 /* ---------- 搜尋 ---------- */
 const input = $('#searchInput'), list = $('#searchList');

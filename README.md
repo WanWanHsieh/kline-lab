@@ -2,9 +2,10 @@
 
 即時股價與技術分析網站。台股報價來自臺灣證券交易所「基本市況報導」（含五檔委買委賣），歷史 K 線、當日走勢與美股等其他市場來自 Yahoo Finance。
 
-不需要安裝任何套件，只要 Node.js 18 以上。
+需要 Node.js 18 以上。
 
 ```bash
+npm install
 npm start
 ```
 
@@ -33,6 +34,10 @@ npm start
 - 基本面：近 24 個月營收（月增、年增、累計年增）、近 8 季財報（毛利率、營益率、淨利率、EPS、本益比）
 - 法說會：近兩年清單、簡報 PDF、會後隔日／5 日／20 日股價反應與相對大盤
 
+- 近期新聞：近 14 天相關新聞（過濾討論區與基金持股申報），每則標示利多／利空／中性
+
+新聞判讀有兩種模式：設定環境變數 `ANTHROPIC_API_KEY` 時由 Claude（`claude-opus-5-5`，effort `low`，含拒答時的伺服器端備援模型）判讀標題並整理重點；未設定時用關鍵字規則，準確度較低。結果每檔股票快取 30 分鐘。
+
 月營收與季報來自 [FinMind](https://finmindtrade.com/)，未登入每小時限 300 次請求（伺服器端已快取 6–12 小時）。流量大時可註冊免費帳號，把 token 設成環境變數 `FINMIND_TOKEN`。
 - 自選股清單、紅漲綠跌／綠漲紅跌、深淺色（存在瀏覽器 localStorage）
 
@@ -45,6 +50,7 @@ npm start
 | `GET /api/intraday?symbol=2330` | 當日 1 分鐘走勢 |
 | `GET /api/indices` | 加權指數、櫃買指數 |
 | `GET /api/fundamentals?symbol=2330` | 月營收、季度財報、法說會（台股）；季度財報（其他市場） |
+| `GET /api/news?symbol=2330` | 近 14 天新聞標題與利多／利空判讀（Google 新聞） |
 | `GET /api/chips?symbol=2330` | 近 5 年本益比／股價淨值比／殖利率、三大法人買賣超、融資融券（台股） |
 | `GET /api/search?q=鴻海` | 搜尋股票 |
 

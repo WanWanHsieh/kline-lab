@@ -6,6 +6,7 @@ import {
   HttpError, normalizeSymbol, fetchQuotes, fetchHistory, fetchIntraday, fetchIndices, search,
 } from './lib/sources.js';
 import { fetchFundamentals, fetchChips } from './lib/fundamentals.js';
+import { fetchNews } from './lib/news.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -45,6 +46,7 @@ const routes = {
   '/api/intraday': async (p) => fetchIntraday(requireSymbol(p)),
   '/api/fundamentals': async (p) => fetchFundamentals(requireSymbol(p)),
   '/api/chips': async (p) => fetchChips(requireSymbol(p)),
+  '/api/news': async (p) => fetchNews(requireSymbol(p)),
   '/api/indices': async () => ({ indices: await fetchIndices() }),
   '/api/search': async (p) => ({ results: await search(p.get('q')) }),
 };
