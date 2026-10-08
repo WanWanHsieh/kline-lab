@@ -150,9 +150,6 @@ aside{display:flex;flex-direction:column;gap:14px;min-width:0}
 .sig .bt b{color:var(--ink);font-weight:500}
 .sig .few{color:var(--warn)}
 .sig-note{margin:12px 0 0;font-size:11px;color:var(--muted)}
-dl.stats{margin:0;display:grid;grid-template-columns:1fr auto;gap:7px 12px;font-size:13px}
-dl.stats dt{color:var(--muted);font-family:var(--f-body)}
-dl.stats dd{margin:0;text-align:right}
 footer{color:var(--muted);font-size:12px;max-width:90ch}
 
 /* fundamentals */
@@ -236,6 +233,20 @@ ol.conf{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .sum-col li.none{display:block;color:var(--muted)}
 .stag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 5px;white-space:nowrap;margin-top:1px}
 
+/* 下半部分頁 */
+.sec-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;margin-top:4px}
+.sec-tabs button{flex:none;border:0;background:transparent;padding:10px 16px;font-size:14px;color:var(--muted);border-bottom:3px solid transparent;margin-bottom:-1px}
+.sec-tabs button[aria-selected="true"]{color:var(--ink);font-weight:700;border-bottom-color:var(--accent)}
+.sec-tabs button:hover{color:var(--ink)}
+.sec-panel{display:flex;flex-direction:column;gap:14px}
+.range-stat{margin:0;font-size:12px;color:var(--muted)}
+.range-stat b{color:var(--ink);font-weight:500}
+.btn.sm{padding:3px 9px;font-size:12px}
+/* 技術訊號：歷史統計預設收起 */
+.sig-panel:not(.expanded) .bt,.sig-panel:not(.expanded) .sig-base,.sig-panel:not(.expanded) .sig-note{display:none}
+.sig-panel .f-h{margin-bottom:10px}
+.sig-panel .f-h h2{margin:0}
+
 /* company profile */
 .pf-facts{margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:6px 18px;font-size:13px}
 .pf-facts div{display:flex;gap:10px;border-bottom:1px dashed var(--line);padding-bottom:4px;min-width:0}
@@ -247,10 +258,6 @@ ol.conf{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .pf-partners .pl{color:var(--muted);font-size:12.5px}
 .chip{border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:1px 10px;font-size:12.5px}
 .chip small{opacity:.75}
-.pf-deals .stag{margin-top:3px}
-.pf-material{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
-.pf-material li{display:grid;grid-template-columns:86px minmax(0,1fr);gap:10px}
-.pf-material .nm{color:var(--muted);font-family:var(--f-mono);font-size:12px}
 
 /* news */
 .news-sum{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}

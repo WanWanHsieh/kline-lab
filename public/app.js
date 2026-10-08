@@ -435,31 +435,14 @@ function renderSignals() {
 }
 const tpct = (x) => `<span class="${tone(x)}">${pct(x)}</span>`;
 
+// 圖表上方一行：所選區間的報酬與距高點
 function renderStats() {
   const B = state.bars, n = B.length;
-  if (n < 3) { $('#stats').innerHTML = ''; return; }
+  if (n < 3 || state.view !== 'daily') { $('#rangeStat').innerHTML = ''; return; }
   const k = state.rangeN && state.rangeN < n ? state.rangeN : n;
-  const seg = B.slice(n - k), c = seg.map((x) => x.close), ref = c.at(-1);
-  const lr = [];
-  for (let i = 1; i < c.length; i++) lr.push(Math.log(c[i] / c[i - 1]));
-  const mean = lr.reduce((a, x) => a + x, 0) / lr.length;
-  const sd = Math.sqrt(lr.reduce((a, x) => a + (x - mean) ** 2, 0) / Math.max(1, lr.length - 1));
-  let peak = -Infinity, mdd = 0;
-  c.forEach((x) => { peak = Math.max(peak, x); mdd = Math.min(mdd, x / peak - 1); });
-  const hi = Math.max(...seg.map((x) => x.high)), lo = Math.min(...seg.map((x) => x.low));
-  const ret = ref / c[0] - 1;
-  const rows = [
-    ['區間', `${seg[0].time} – ${seg.at(-1).time}`],
-    ['交易日數', `${seg.length} 天`],
-    ['區間報酬', `<span class="${tone(ret)}">${pct(ret)}</span>`],
-    ['區間最高／最低', `${fp(hi, ref)}／${fp(lo, ref)}`],
-    ['距區間高點', pct(ref / hi - 1)],
-    ['年化波動率', (sd * Math.sqrt(252) * 100).toFixed(1) + '%'],
-    ['最大回撤', `<span class="down">${pct(mdd)}</span>`],
-    ['上漲天數比例', (lr.filter((x) => x > 0).length / lr.length * 100).toFixed(0) + '%'],
-    ['20 日均量', `${fv(state.ind.vma20[n - 1])} ${state.hist?.volumeUnit ?? ''}`],
-  ];
-  $('#stats').innerHTML = rows.map(([a, v]) => `<dt>${a}</dt><dd>${v}</dd>`).join('');
+  const seg = B.slice(n - k), ref = seg.at(-1).close;
+  const ret = ref / seg[0].close - 1, hi = Math.max(...seg.map((x) => x.high));
+  $('#rangeStat').innerHTML = `${seg[0].time} 起 ${seg.length} 個交易日：區間報酬 <b class="${tone(ret)}">${pct(ret)}</b>・區間最高 ${fp(hi, ref)}，目前距高點 <b>${pct(ref / hi - 1)}</b>`;
 }
 
 /* ---------- 報價區 ---------- */
@@ -604,6 +587,10 @@ async function loadLongTerm(sym, seq) {
   if (state.view === 'daily') applyMarkers();
 }
 
+function renderNewsNow() {
+  renderNews({ news: state.news, error: state.newsErr, profile: state.profile });
+}
+
 async function loadProfile(sym, seq) {
   try {
     const p = await api(`/api/profile?symbol=${encodeURIComponent(sym)}`);
@@ -614,6 +601,7 @@ async function loadProfile(sym, seq) {
     state.profileErr = e.message;
   }
   renderProfile({ profile: state.profile, error: state.profileErr });
+  renderNewsNow(); // 新聞區的「合作／訂單」分頁與合作對象來自 profile
 }
 
 async function loadNews(sym, seq) {
@@ -625,7 +613,7 @@ async function loadNews(sym, seq) {
     if (seq !== state.loadSeq) return;
     state.newsErr = e.message;
   }
-  renderNews({ news: state.news, error: state.newsErr });
+  renderNewsNow();
   refreshSummary();
   if (state.view === 'daily') applyMarkers();
 }
@@ -657,9 +645,9 @@ async function selectSymbol(sym) {
   state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null; state.news = null; state.newsErr = null; state.longterm = null; state.longtermErr = null; state.profile = null; state.profileErr = null;
   clear(main, mainReg); clear(sub, subReg);
   showChartMsg('載入中…');
-  renderTickers(); renderQuote(); renderLegend(null); renderSignals(); $('#stats').innerHTML = '';
+  renderTickers(); renderQuote(); renderLegend(null); renderSignals(); $('#rangeStat').innerHTML = '';
   resetFundamentals(); resetChips(); resetNews(); renderFund(); renderChipsNow();
-  renderNews({ news: null });
+  renderNews({ news: null, profile: null });
   renderProfile({ profile: null });
   loadProfile(sym, seq);
   renderLongTermNow();
@@ -742,6 +730,26 @@ async function poll() {
   timer = setTimeout(poll, state.err ? 10000 : open ? 5000 : 60000);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+// 下半部分頁：一次只顯示一頁，記住上次選的
+function showPanel(name) {
+  document.querySelectorAll('#secTabs [role=tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.p === name));
+  document.querySelectorAll('.sec-panel').forEach((p) => { p.hidden = p.id !== `panel-${name}`; });
+  store.set('kl-panel', name);
+  // 迷你圖表在隱藏時量不到寬度，切到該頁後重畫一次
+  if (name === 'chips') renderChipsNow();
+}
+$('#secTabs').addEventListener('click', (e) => { const t = e.target.closest('[role=tab]'); if (t) showPanel(t.dataset.p); });
+showPanel(['company', 'fund', 'chips', 'long'].includes(store.get('kl-panel')) ? store.get('kl-panel') : 'company');
+
+function setSigExpanded(on) {
+  $('#sigPanel').classList.toggle('expanded', on);
+  $('#sigToggle').setAttribute('aria-expanded', on);
+  $('#sigToggle').textContent = on ? '收起歷史統計' : '顯示歷史統計';
+  store.set('kl-sig-expanded', on);
+}
+$('#sigToggle').addEventListener('click', () => setSigExpanded(!$('#sigPanel').classList.contains('expanded')));
+setSigExpanded(store.get('kl-sig-expanded', false));
+
 // 手動改網址的 #代號、或瀏覽器上一頁／下一頁時切換股票
 window.addEventListener('hashchange', () => {
   const s = decodeURIComponent(location.hash.slice(1)).toUpperCase();
@@ -833,6 +841,7 @@ $('#viewTabs').addEventListener('click', async (e) => {
   const daily = state.view === 'daily';
   $('#ranges').hidden = !daily;
   $('#subWrap').hidden = !daily;
+  renderStats();
   document.querySelectorAll('#overlays label:not(:last-child)').forEach((l) => { l.hidden = !daily; });
   if (daily) {
     if (state.bars.length) hideChartMsg();

@@ -161,13 +161,13 @@ function renderInstitutional(ctx) {
   ch.c.timeScale().fitContent();
 }
 
-/* ---------- 融資融券 ---------- */
+/* ---------- 融資融券（只留摘要；異常時綜合評語也會提醒） ---------- */
 function renderMargin(ctx) {
-  const res = ctx.chips?.margin, sum = $('#marginSum'), el = $('#marginChart');
+  const res = ctx.chips?.margin, sum = $('#marginSum');
   $('#marginAsOf').textContent = '';
   const rows = (res?.data || []).filter((r) => fin(r.margin));
   if (res?.error || !rows.length) {
-    showError({ sum, chart: el }, res?.error || '沒有融資融券資料（部分股票不能信用交易）');
+    sum.innerHTML = `<span class="f-err">${esc(res?.error || '沒有融資融券資料（部分股票不能信用交易）')}</span>`;
     return;
   }
   const L = rows.at(-1), P = rows.at(-21) ?? rows[0];
@@ -186,14 +186,6 @@ function renderMargin(ctx) {
         : mChg > 0 ? ' 融資與股價同步增加。' : ' 融資與股價同步減少。';
   }
   sum.innerHTML = h;
-
-  el.hidden = false;
-  const p = ctx.palette(), opts = ctx.chartOpts();
-  const ch = chart('marginChart', { ...opts, leftPriceScale: { visible: true, borderColor: p.line } });
-  const vol = { type: 'volume' };
-  add(ch, 'Line', { color: p.ma5, lineWidth: 1.5, priceLineVisible: false, priceFormat: vol }).setData(rows.map((r) => ({ time: r.date, value: r.margin })));
-  add(ch, 'Line', { priceScaleId: 'left', color: p.ma60, lineWidth: 1.5, priceLineVisible: false, priceFormat: vol }).setData(rows.filter((r) => fin(r.short)).map((r) => ({ time: r.date, value: r.short })));
-  ch.c.timeScale().fitContent();
 }
 
 /* ---------- 對外 ---------- */
@@ -228,7 +220,7 @@ export function renderChips(ctx) {
   if (!ctx.chips) {
     ['#valSum', '#instSum', '#marginSum'].forEach((s) => { $(s).textContent = ctx.error || '載入中…'; });
     $('#valTiles').innerHTML = ''; $('#instTable').innerHTML = '';
-    ['valChart', 'instChart', 'marginChart'].forEach(clearChart);
+    ['valChart', 'instChart'].forEach(clearChart);
     $('#chipsSrc').textContent = '';
     return;
   }
