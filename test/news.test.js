@@ -10,6 +10,8 @@ test('parseRss 去掉來源後綴、過濾雜訊與重複、依時間排序', ()
     item('盟立在手訂單衝破150億元', 'Yahoo股市', 'Fri, 02 Oct 2026 03:00:00 GMT'),
     item('2464 盟立 - 主力外資大戶全烙跑中 - 股市爆料同學會', 'CMoney', 'Mon, 05 Oct 2026 23:40:55 GMT'),
     item('陳贊仁出任盟立技術長', '經濟日報', 'Tue, 06 Oct 2026 01:00:00 GMT'),
+    item('陳贊仁出任盟立技術長- 新聞', 'MoneyDJ理財網', 'Tue, 06 Oct 2026 00:30:00 GMT'),
+    item('討論牆 | 陳贊仁出任盟立技術長', 'LINE TODAY', 'Tue, 06 Oct 2026 00:20:00 GMT'),
     item('台股收盤下跌', 'UDN', 'Tue, 06 Oct 2026 02:00:00 GMT'),
     item('27,284 Shares of Apple Inc. Acquired by Rose', 'MarketBeat', 'Tue, 06 Oct 2026 02:00:00 GMT'),
     item('Apple Inc. $AAPL Shares Newly Purchased by MW Advisory LLC', 'MarketBeat', 'Tue, 06 Oct 2026 02:00:00 GMT'),

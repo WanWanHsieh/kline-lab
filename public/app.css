@@ -122,6 +122,8 @@ button{cursor:pointer}
 .legend .evt{font-family:var(--f-body);border-radius:4px;padding:0 6px;background:var(--soft)}
 .evt-conf{color:var(--accent)} .evt-div{color:var(--warn)} .evt-bull{color:var(--up)} .evt-bear{color:var(--down)}
 .chart-wrap{position:relative}
+/* 圖表寬度由外框決定；overflow:hidden 避免圖表把外框撐寬，視窗縮小時才能跟著縮 */
+.chart-main,.chart-sub,.mini-chart{min-width:0;max-width:100%;overflow:hidden}
 .chart-main{height:420px;width:100%}
 .chart-sub{height:170px;width:100%}
 @media (max-width:600px){.chart-main{height:320px}.chart-sub{height:140px}}
@@ -233,6 +235,22 @@ ol.conf{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .sum-col li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;font-size:13px;align-items:start}
 .sum-col li.none{display:block;color:var(--muted)}
 .stag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 5px;white-space:nowrap;margin-top:1px}
+
+/* company profile */
+.pf-facts{margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:6px 18px;font-size:13px}
+.pf-facts div{display:flex;gap:10px;border-bottom:1px dashed var(--line);padding-bottom:4px;min-width:0}
+.pf-facts dt{color:var(--muted);white-space:nowrap}
+.pf-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.pf-facts a,.src-link{color:var(--accent)}
+.src-link{font-size:11.5px;letter-spacing:0;font-weight:400;margin-left:6px}
+.pf-partners{margin:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}
+.pf-partners .pl{color:var(--muted);font-size:12.5px}
+.chip{border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:1px 10px;font-size:12.5px}
+.chip small{opacity:.75}
+.pf-deals .stag{margin-top:3px}
+.pf-material{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.pf-material li{display:grid;grid-template-columns:86px minmax(0,1fr);gap:10px}
+.pf-material .nm{color:var(--muted);font-family:var(--f-mono);font-size:12px}
 
 /* news */
 .news-sum{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}

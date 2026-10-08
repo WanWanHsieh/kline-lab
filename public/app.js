@@ -4,6 +4,7 @@ import { renderChips, resetChips } from './chips.js';
 import { renderNews, resetNews } from './news.js';
 import { renderLongTerm } from './longterm.js';
 import { renderSummary } from './summary.js';
+import { renderProfile } from './profile.js';
 
 // 綜合評語用到所有區塊的資料，任何一塊更新（含即時報價）都重算
 function refreshSummary() {
@@ -34,6 +35,8 @@ const state = {
   chipsErr: null,
   news: null,        // /api/news 回應
   longterm: null,    // /api/longterm 回應
+  profile: null,     // /api/profile 回應
+  profileErr: null,
   longtermErr: null,
   newsErr: null,
   twiiBars: null,    // 加權指數日 K，用來算法說會後相對大盤
@@ -601,6 +604,18 @@ async function loadLongTerm(sym, seq) {
   if (state.view === 'daily') applyMarkers();
 }
 
+async function loadProfile(sym, seq) {
+  try {
+    const p = await api(`/api/profile?symbol=${encodeURIComponent(sym)}`);
+    if (seq !== state.loadSeq) return;
+    state.profile = p;
+  } catch (e) {
+    if (seq !== state.loadSeq) return;
+    state.profileErr = e.message;
+  }
+  renderProfile({ profile: state.profile, error: state.profileErr });
+}
+
 async function loadNews(sym, seq) {
   try {
     const n = await api(`/api/news?symbol=${encodeURIComponent(sym)}`);
@@ -639,12 +654,14 @@ async function selectSymbol(sym) {
   state.symbol = sym;
   history.replaceState(null, '', '#' + sym);
   state.bars = []; state.ind = null; state.hist = null; state.intra = null; lastPrice = null;
-  state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null; state.news = null; state.newsErr = null; state.longterm = null; state.longtermErr = null;
+  state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null; state.news = null; state.newsErr = null; state.longterm = null; state.longtermErr = null; state.profile = null; state.profileErr = null;
   clear(main, mainReg); clear(sub, subReg);
   showChartMsg('載入中…');
   renderTickers(); renderQuote(); renderLegend(null); renderSignals(); $('#stats').innerHTML = '';
   resetFundamentals(); resetChips(); resetNews(); renderFund(); renderChipsNow();
   renderNews({ news: null });
+  renderProfile({ profile: null });
+  loadProfile(sym, seq);
   renderLongTermNow();
   loadNews(sym, seq);
   loadLongTerm(sym, seq);

@@ -7,6 +7,7 @@ import {
 } from './lib/sources.js';
 import { fetchFundamentals, fetchChips, fetchLongTerm } from './lib/fundamentals.js';
 import { fetchNews } from './lib/news.js';
+import { fetchProfile } from './lib/profile.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -48,6 +49,7 @@ const routes = {
   '/api/chips': async (p) => fetchChips(requireSymbol(p)),
   '/api/news': async (p) => fetchNews(requireSymbol(p)),
   '/api/longterm': async (p) => fetchLongTerm(requireSymbol(p)),
+  '/api/profile': async (p) => fetchProfile(requireSymbol(p)),
   '/api/indices': async () => ({ indices: await fetchIndices() }),
   '/api/search': async (p) => ({ results: await search(p.get('q')) }),
 };

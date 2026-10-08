@@ -68,6 +68,30 @@
     <p class="f-note">依網站上的技術面、評價、營收財報、法人籌碼、新聞與長期體質資料自動整理，隨即時股價更新。只陳述資料呈現的狀況，偏多和偏空的項目數量不代表漲跌機率，也不是買賣建議；是否投資、投入多少，要依你自己的資金與風險承受度決定。</p>
   </section>
 
+  <section class="card fund" aria-labelledby="pfTitle">
+    <header class="fund-head">
+      <h2 id="pfTitle">公司簡介 <span class="asof" id="pfAsOf"></span></h2>
+      <span class="src">資料來源：公開資訊觀測站、維基百科、Google 新聞</span>
+    </header>
+    <div class="fund-grid">
+      <section class="f-block" aria-label="公司在做什麼">
+        <p class="f-sum" id="pfAbout">載入中…</p>
+        <p class="f-note" id="pfBusiness" hidden></p>
+        <dl class="pf-facts" id="pfFacts"></dl>
+      </section>
+      <section class="f-block" aria-labelledby="pfDealTitle">
+        <h3 id="pfDealTitle">近期合作與訂單消息（近 90 天）</h3>
+        <p class="pf-partners" id="pfPartners"></p>
+        <ul class="news pf-deals" id="pfDeals"></ul>
+        <p class="f-note">從重大訊息與新聞標題中，篩出含「合作、攜手、簽約、結盟、合資、併購、訂單、供應鏈」等字眼的消息。合作對象由標題用字擷取，可能不完整，也可能包含非合作關係（例如主管機關、競爭對手）。</p>
+      </section>
+    </div>
+    <section class="f-block" id="pfMaterialBlock" aria-labelledby="pfMatTitle" hidden>
+      <h3 id="pfMatTitle">近期重大訊息 <a class="src-link" id="pfMopsLink" href="#" target="_blank" rel="noopener">到公開資訊觀測站查詢全文</a></h3>
+      <ul class="pf-material" id="pfMaterial"></ul>
+    </section>
+  </section>
+
   <div class="grid">
     <div class="card charts">
       <div class="chartbar">
