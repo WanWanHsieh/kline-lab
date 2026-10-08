@@ -1,5 +1,6 @@
 import { compute, crossed, mergeLive } from './indicators.js';
 import { renderFundamentals, resetFundamentals } from './fundamentals.js';
+import { renderChips } from './chips.js';
 
 const $ = (s) => document.querySelector(s);
 const LC = window.LightweightCharts;
@@ -18,6 +19,8 @@ const state = {
   intra: null,       // /api/intraday 回應
   fund: null,        // /api/fundamentals 回應
   fundErr: null,
+  chips: null,       // /api/chips 回應
+  chipsErr: null,
   twiiBars: null,    // 加權指數日 K，用來算法說會後相對大盤
   view: 'daily',
   sub: 'macd',
@@ -217,6 +220,7 @@ function drawIntraday() {
 
 function redraw() {
   applySwap();
+  renderChipsNow();
   if (state.view === 'daily') keepRange(drawDaily); else drawIntraday();
   renderLegend(null);
   renderTickers();
@@ -264,53 +268,95 @@ function hideChartMsg() { $('#chartMsg').hidden = true; }
 
 /* ---------- 訊號與統計 ---------- */
 const agoTxt = (a) => (a === 0 ? '今日' : `${a} 個交易日前`);
+const HORIZON = 20;   // 回測：訊號出現後持有幾個交易日
+const WARMUP = 60;    // MA60 需要的暖機天數
+
+// 第 i 根 K 棒當下的各項訊號狀態。label 是可比較的「狀態」，detail 只在畫面上顯示
+function signalStates(i) {
+  const I = state.ind, c = I.c[i], ref = c, out = [];
+  const m5 = I.ma5[i], m20 = I.ma20[i], m60 = I.ma60[i];
+  if (fin(m60)) {
+    const pos20 = c > m20 ? '站上' : '跌破';
+    if (m5 > m20 && m20 > m60) out.push({ k: '均線', tone: 'up', label: '多頭排列', detail: `MA5 > MA20 > MA60，收盤${pos20}月線 ${fp(m20, ref)}` });
+    else if (m5 < m20 && m20 < m60) out.push({ k: '均線', tone: 'down', label: '空頭排列', detail: `MA5 < MA20 < MA60，收盤${pos20}月線 ${fp(m20, ref)}` });
+    else out.push({ k: '均線', tone: 'flat', label: c > m20 ? '糾結・月線之上' : '糾結・月線之下', detail: `方向未明，月線 ${fp(m20, ref)}` });
+  }
+
+  const cx = crossed(I.macd.dif, I.macd.dea, 5, i), h = I.macd.hist[i];
+  if (cx) { const g = cx.dir === 'golden'; out.push({ k: 'MACD', tone: g ? 'up' : 'down', label: g ? '黃金交叉' : '死亡交叉', detail: `${agoTxt(cx.ago)} DIF ${g ? '上穿' : '下穿'} DEA，柱狀體 ${f2(h)}` }); }
+  else if (fin(h)) out.push({ k: 'MACD', tone: h >= 0 ? 'up' : 'down', label: h >= 0 ? 'DIF 在 DEA 之上' : 'DIF 在 DEA 之下', detail: `柱狀體 ${f2(h)}，較前日${Math.abs(h) > Math.abs(I.macd.hist[i - 1]) ? '擴大' : '收斂'}` });
+
+  const r = I.rsi[i];
+  if (r >= 70) out.push({ k: 'RSI', tone: 'warn', label: '超買區', detail: `RSI(14) = ${f2(r)}` });
+  else if (r <= 30) out.push({ k: 'RSI', tone: 'warn', label: '超賣區', detail: `RSI(14) = ${f2(r)}` });
+  else if (fin(r)) out.push({ k: 'RSI', tone: r >= 50 ? 'up' : 'down', label: r >= 50 ? '偏強（50–70）' : '偏弱（30–50）', detail: `RSI(14) = ${f2(r)}` });
+
+  const K = I.kd.K[i], D = I.kd.D[i], kx = crossed(I.kd.K, I.kd.D, 3, i);
+  const zone = K >= 80 ? '高檔' : K <= 20 ? '低檔' : '';
+  if (kx) { const g = kx.dir === 'golden'; out.push({ k: 'KD', tone: g ? 'up' : 'down', label: `${zone}${g ? '黃金交叉' : '死亡交叉'}`, detail: `${agoTxt(kx.ago)}，K ${f2(K)} / D ${f2(D)}` }); }
+  else if (fin(K)) out.push({ k: 'KD', tone: zone ? 'warn' : K > D ? 'up' : 'down', label: `${zone || '中段'} ${K > D ? 'K > D' : 'K < D'}`, detail: `K ${f2(K)} / D ${f2(D)}` });
+
+  const up = I.bb.up[i], dn = I.bb.dn[i], mid = I.bb.mid[i], pos = (c - dn) / (up - dn);
+  if (fin(pos)) {
+    const bw = `通道寬 ${((up - dn) / mid * 100).toFixed(1)}%`;
+    if (c > up) out.push({ k: '布林', tone: 'warn', label: '突破上軌', detail: `收盤高於上軌 ${fp(up, ref)}，${bw}` });
+    else if (c < dn) out.push({ k: '布林', tone: 'warn', label: '跌破下軌', detail: `收盤低於下軌 ${fp(dn, ref)}，${bw}` });
+    else out.push({ k: '布林', tone: pos >= 0.5 ? 'up' : 'down', label: pos >= 0.5 ? '通道上半部' : '通道下半部', detail: `位於通道 ${Math.round(pos * 100)}%，上軌 ${fp(up, ref)}／下軌 ${fp(dn, ref)}` });
+  }
+
+  const vr = I.v[i] / I.vma20[i], chg = c - I.c[i - 1];
+  if (fin(vr) && I.vma20[i] > 0) {
+    const label = vr >= 1.5 ? (chg >= 0 ? '價漲量增' : '價跌量增') : vr <= 0.6 ? '量縮' : '量能持平';
+    out.push({ k: '量能', tone: vr >= 1.5 ? (chg >= 0 ? 'up' : 'down') : 'flat', label, detail: `成交量為 20 日均量的 ${vr.toFixed(1)} 倍` });
+  }
+  return out;
+}
+
+// 過去處於相同狀態的交易日，之後 HORIZON 天的表現
+function backtest(current) {
+  const c = state.ind.c, n = c.length - 1, last = n - HORIZON;
+  const fwd = (i) => c[i + HORIZON] / c[i] - 1;
+  const summarize = (rs, runs) => ({
+    days: rs.length, runs,
+    upRatio: rs.length ? rs.filter((r) => r > 0).length / rs.length : null,
+    mean: rs.length ? rs.reduce((a, r) => a + r, 0) / rs.length : null,
+  });
+  const all = [];
+  for (let i = WARMUP; i <= last; i++) all.push(fwd(i));
+  const per = new Map(current.map((s) => [s.k, { rs: [], runs: 0, prev: false }]));
+  for (let i = WARMUP; i <= last; i++) {
+    const labels = new Map(signalStates(i).map((s) => [s.k, s.label]));
+    for (const s of current) {
+      const acc = per.get(s.k), match = labels.get(s.k) === s.label;
+      if (match) { acc.rs.push(fwd(i)); if (!acc.prev) acc.runs++; }
+      acc.prev = match;
+    }
+  }
+  return { baseline: summarize(all, 1), per: new Map([...per].map(([k, a]) => [k, summarize(a.rs, a.runs)])) };
+}
+
 function renderSignals() {
   const B = state.bars, I = state.ind;
-  if (!I || B.length < 30) {
-    $('#signals').innerHTML = `<li><span class="k">—</span><span class="v"><span class="d">${B.length ? '歷史資料不足 30 個交易日，無法計算指標' : '載入中…'}</span></span></li>`;
-    $('#meterI').style.left = '50%';
+  if (!I || B.length < WARMUP + HORIZON + 20) {
+    $('#signals').innerHTML = `<li><span class="k">—</span><span class="v"><span class="d">${B.length ? `歷史資料不足 ${WARMUP + HORIZON + 20} 個交易日，無法計算指標與歷史統計` : '載入中…'}</span></span></li>`;
+    $('#sigBase').textContent = '';
     return;
   }
-  const n = B.length - 1, c = I.c[n], ref = c, out = [];
-  let score = 0;
-  const m5 = I.ma5[n], m20 = I.ma20[n], m60 = I.ma60[n];
-  const pos20 = c > m20 ? '站上' : '跌破';
-  if (m5 > m20 && m20 > m60) { out.push(['均線', 'up', '多頭排列', `MA5 > MA20 > MA60，收盤${pos20}月線 ${fp(m20, ref)}`]); score += 2; }
-  else if (m5 < m20 && m20 < m60) { out.push(['均線', 'down', '空頭排列', `MA5 < MA20 < MA60，收盤${pos20}月線 ${fp(m20, ref)}`]); score -= 2; }
-  else if (fin(m20)) { out.push(['均線', 'flat', '均線糾結', `方向未明，收盤${pos20}月線 ${fp(m20, ref)}`]); score += c > m20 ? 0.5 : -0.5; }
-
-  const cx = crossed(I.macd.dif, I.macd.dea), h = I.macd.hist[n];
-  if (cx) { const g = cx.dir === 'golden'; out.push(['MACD', g ? 'up' : 'down', g ? '黃金交叉' : '死亡交叉', `${agoTxt(cx.ago)} DIF ${g ? '上穿' : '下穿'} DEA，柱狀體 ${f2(h)}`]); score += g ? 1.5 : -1.5; }
-  else if (fin(h)) { out.push(['MACD', h >= 0 ? 'up' : 'down', h >= 0 ? 'DIF 在 DEA 之上' : 'DIF 在 DEA 之下', `柱狀體 ${f2(h)}，較前日${Math.abs(h) > Math.abs(I.macd.hist[n - 1]) ? '擴大' : '收斂'}`]); score += h >= 0 ? 0.75 : -0.75; }
-
-  const r = I.rsi[n];
-  if (r >= 70) { out.push(['RSI', 'warn', '超買區', `RSI(14) = ${f2(r)}，短線漲多，留意拉回`]); score += 0.5; }
-  else if (r <= 30) { out.push(['RSI', 'warn', '超賣區', `RSI(14) = ${f2(r)}，短線跌深，留意反彈`]); score -= 0.5; }
-  else if (fin(r)) { out.push(['RSI', r >= 50 ? 'up' : 'down', r >= 50 ? '偏強' : '偏弱', `RSI(14) = ${f2(r)}，介於 30–70`]); score += r >= 50 ? 0.5 : -0.5; }
-
-  const K = I.kd.K[n], D = I.kd.D[n], kx = crossed(I.kd.K, I.kd.D, 3);
-  const zone = K >= 80 ? '高檔' : K <= 20 ? '低檔' : '';
-  if (kx) { const g = kx.dir === 'golden'; out.push(['KD', g ? 'up' : 'down', `${zone}${g ? '黃金交叉' : '死亡交叉'}`, `${agoTxt(kx.ago)}，K ${f2(K)} / D ${f2(D)}`]); score += g ? 1 : -1; }
-  else if (fin(K)) { out.push(['KD', zone ? 'warn' : K > D ? 'up' : 'down', `${zone || '中段'} ${K > D ? 'K > D' : 'K < D'}`, `K ${f2(K)} / D ${f2(D)}${K >= 80 ? '，留意高檔鈍化' : K <= 20 ? '，低檔區' : ''}`]); score += K > D ? 0.5 : -0.5; }
-
-  const up = I.bb.up[n], dn = I.bb.dn[n], mid = I.bb.mid[n], pos = (c - dn) / (up - dn), bw = ((up - dn) / mid * 100).toFixed(1) + '%';
-  if (c > up) { out.push(['布林', 'warn', '突破上軌', `收盤高於上軌 ${fp(up, ref)}，通道寬 ${bw}`]); score += 0.5; }
-  else if (c < dn) { out.push(['布林', 'warn', '跌破下軌', `收盤低於下軌 ${fp(dn, ref)}，通道寬 ${bw}`]); score -= 0.5; }
-  else if (fin(pos)) out.push(['布林', pos >= 0.5 ? 'up' : 'down', `通道 ${Math.round(pos * 100)}% 位置`, `上軌 ${fp(up, ref)}／下軌 ${fp(dn, ref)}，通道寬 ${bw}`]);
-
-  const vr = I.v[n] / I.vma20[n], chg = c - I.c[n - 1];
-  if (fin(vr) && I.vma20[n] > 0) {
-    const live = state.quotes.get(state.symbol)?.marketState === 'open' ? '（盤中累計）' : '';
-    if (vr >= 1.5) out.push(['量能', chg >= 0 ? 'up' : 'down', chg >= 0 ? '價漲量增' : '價跌量增', `成交量為 20 日均量的 ${vr.toFixed(1)} 倍${live}`]);
-    else if (vr <= 0.6) out.push(['量能', 'flat', '量縮', `成交量為 20 日均量的 ${vr.toFixed(1)} 倍${live}`]);
-    else out.push(['量能', 'flat', '量能持平', `成交量為 20 日均量的 ${vr.toFixed(1)} 倍${live}`]);
-  }
-
-  $('#signals').innerHTML = out.map(([k, t, lab, d]) => `<li><span class="k">${k}</span><span class="v"><span class="pill ${t}">${lab}</span><span class="d num">${d}</span></span></li>`).join('');
-  const s = Math.max(-5, Math.min(5, score));
-  $('#meterI').style.left = ((s + 5) / 10 * 100) + '%';
-  $('#meterI').title = `綜合分數 ${s.toFixed(1)}（-5 偏空 ~ +5 偏多）`;
+  const n = B.length - 1, current = signalStates(n), bt = backtest(current), b = bt.baseline;
+  const years = ((Date.parse(B[n].time) - Date.parse(B[WARMUP].time)) / 31557600000).toFixed(1);
+  $('#sigBase').innerHTML = `統計期間 ${B[WARMUP].time} 起約 ${years} 年。對照基準：期間內任一交易日收盤買進、持有 ${HORIZON} 個交易日，上漲比例 <b>${(b.upRatio * 100).toFixed(0)}%</b>、平均 ${tpct(b.mean)}。`;
+  $('#signals').innerHTML = current.map((s) => {
+    const st = bt.per.get(s.k);
+    let hist;
+    if (!st.days) hist = '過去未出現相同狀態';
+    else {
+      const few = st.runs < 5 || st.days < 20 ? '・<span class="few">樣本少</span>' : '';
+      hist = `過去 ${st.days} 天（${st.runs} 段）處於相同狀態 → ${HORIZON} 日後上漲 <b>${(st.upRatio * 100).toFixed(0)}%</b>、平均 ${tpct(st.mean)}${few}`;
+    }
+    return `<li><span class="k">${s.k}</span><span class="v"><span class="pill ${s.tone}">${s.label}</span><span class="d num">${s.detail}</span><span class="bt">${hist}</span></span></li>`;
+  }).join('');
 }
+const tpct = (x) => `<span class="${tone(x)}">${pct(x)}</span>`;
 
 function renderStats() {
   const B = state.bars, n = B.length;
@@ -441,6 +487,25 @@ function renderFund() {
   });
 }
 
+function miniChartOpts() {
+  const o = baseOpts();
+  return { ...o, timeScale: { ...o.timeScale, timeVisible: false, rightOffset: 2 }, handleScroll: false, handleScale: false };
+}
+function renderChipsNow() {
+  renderChips({ chips: state.chips, error: state.chipsErr, bars: state.bars, palette, chartOpts: miniChartOpts });
+}
+async function loadChips(sym, seq) {
+  try {
+    const c = await api(`/api/chips?symbol=${encodeURIComponent(sym)}`);
+    if (seq !== state.loadSeq) return;
+    state.chips = c;
+  } catch (e) {
+    if (seq !== state.loadSeq) return;
+    state.chipsErr = e.message;
+  }
+  renderChipsNow();
+}
+
 async function loadFundamentals(sym, seq) {
   try {
     const [f] = await Promise.all([
@@ -464,12 +529,13 @@ async function selectSymbol(sym) {
   state.symbol = sym;
   history.replaceState(null, '', '#' + sym);
   state.bars = []; state.ind = null; state.hist = null; state.intra = null; lastPrice = null;
-  state.fund = null; state.fundErr = null;
+  state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null;
   clear(main, mainReg); clear(sub, subReg);
   showChartMsg('載入中…');
   renderTickers(); renderQuote(); renderLegend(null); renderSignals(); $('#stats').innerHTML = '';
-  resetFundamentals(); renderFund();
+  resetFundamentals(); renderFund(); renderChipsNow();
   loadFundamentals(sym, seq);
+  loadChips(sym, seq);
 
   const enc = encodeURIComponent(sym);
   const [hr, qr] = await Promise.allSettled([api(`/api/history?symbol=${enc}`), api(`/api/quote?symbols=${enc}`)]);
@@ -497,7 +563,9 @@ async function selectSymbol(sym) {
     await loadIntraday();
   }
   renderSignals(); renderStats();
-  if (state.fund) renderFund(); // 基本面比 K 線先回來時，補算法說會股價反應
+  // 基本面、籌碼比 K 線先回來時，補算需要股價的部分（法說會反應、成交量占比）
+  if (state.fund) renderFund();
+  if (state.chips) renderChipsNow();
   poll();
 }
 

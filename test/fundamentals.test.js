@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMonthly, buildQuarterlyFinmind, parseConferences } from '../lib/fundamentals.js';
+import { buildMonthly, buildQuarterlyFinmind, parseConferences, buildInstitutional, buildMargin } from '../lib/fundamentals.js';
 import { confReaction } from '../public/fundamentals.js';
 
 test('buildMonthly 計算月增、年增與今年累計年增', () => {
@@ -64,4 +64,24 @@ test('confReaction 依召開時間決定基準日並計算相對大盤', () => {
   assert.equal(confReaction({ date: '2026-07-16', time: '08:00' }, bars, idx).base, '2026-07-15');
   // 還沒有會後資料
   assert.equal(confReaction({ date: '2026-07-20', time: '14:00' }, bars, idx), null);
+});
+
+test('buildInstitutional 合併外資／自營商子項目並換算成張', () => {
+  const rows = [
+    { date: '2026-10-08', name: 'Foreign_Investor', buy: 5000000, sell: 17000000 },
+    { date: '2026-10-08', name: 'Foreign_Dealer_Self', buy: 0, sell: 300000 },
+    { date: '2026-10-08', name: 'Investment_Trust', buy: 900000, sell: 182000 },
+    { date: '2026-10-08', name: 'Dealer_self', buy: 400000, sell: 100000 },
+    { date: '2026-10-08', name: 'Dealer_Hedging', buy: 300000, sell: 90000 },
+    { date: '2026-10-07', name: 'Foreign_Investor', buy: 1000, sell: 0 },
+  ];
+  const [a, b] = buildInstitutional(rows);
+  assert.equal(a.date, '2026-10-07');
+  assert.deepEqual(b, { date: '2026-10-08', foreign: -12300, trust: 718, dealer: 510, total: -11072 });
+});
+
+test('buildMargin 計算單日增減', () => {
+  const [m] = buildMargin([{ date: '2026-10-07', MarginPurchaseTodayBalance: 30278, MarginPurchaseYesterdayBalance: 30500, ShortSaleTodayBalance: 50, ShortSaleYesterdayBalance: 49 }]);
+  assert.equal(m.marginChange, -222);
+  assert.equal(m.shortChange, 1);
 });

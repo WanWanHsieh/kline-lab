@@ -18,6 +18,14 @@ function money(v, cur) {
 const epsUnit = (cur) => (cur === 'TWD' ? '元' : cur === 'USD' ? '美元' : cur ?? '');
 const taipeiToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' });
 
+// 「更新於 10/08 16:30・資料至 2026-09」
+export function asOfText(res, latest) {
+  const at = res?.fetchedAt
+    ? new Date(res.fetchedAt).toLocaleString('zh-TW', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+    : null;
+  return [at && `更新於 ${at}`, latest && `資料至 ${latest}`].filter(Boolean).join('・');
+}
+
 // 法說會後的股價反應：以會前最後一個收盤價為基準，計算 1／5／20 個交易日後的漲跌與相對大盤
 export function confReaction(conf, bars, indexBars) {
   if (!bars?.length || !conf?.date) return null;
@@ -45,6 +53,7 @@ export function confReaction(conf, bars, indexBars) {
 /* ---------- 月營收 ---------- */
 function renderRevenue(res, cur) {
   const sum = $('#revSum'), bars = $('#revBars');
+  $('#revAsOf').textContent = res?.data?.length ? asOfText(res, res.data.at(-1).period) : '';
   if (res?.error || !res?.data?.length) {
     sum.innerHTML = `<span class="f-err">${esc(res?.error || '沒有月營收資料')}</span>`;
     bars.innerHTML = '';
@@ -79,6 +88,7 @@ function renderRevenue(res, cur) {
 /* ---------- 季度財報 ---------- */
 function renderQuarterly(res, cur, price) {
   const sum = $('#qSum'), table = $('#qTable');
+  $('#qAsOf').textContent = res?.data?.length ? asOfText(res, res.data.at(-1).label) : '';
   if (res?.error || !res?.data?.length) {
     sum.innerHTML = `<span class="f-err">${esc(res?.error || '沒有季報資料')}</span>`;
     table.innerHTML = '';
@@ -117,6 +127,7 @@ function reactionHtml(r) {
 
 function renderConferences(ctx) {
   const res = ctx.fund?.conferences, sum = $('#confSum'), list = $('#confList'), more = $('#confMore');
+  $('#confAsOf').textContent = res?.data ? asOfText(res) : '';
   if (res?.error || !res?.data?.length) {
     sum.innerHTML = `<span class="f-err">${esc(res?.error || '近兩年沒有法說會紀錄')}</span>`;
     list.innerHTML = '';
@@ -135,6 +146,7 @@ function renderConferences(ctx) {
     const avg = (f) => { const v = used.map(f).filter(fin); return v.length ? v.reduce((a, x) => a + x, 0) / v.length : null; };
     const ups = used.filter((c) => c.reaction.t1.r > 0).length;
     parts.push(`近兩年 ${used.length} 場${pool.length >= 2 ? '財報' : ''}法說會後，隔日股價平均 ${tpct(avg((c) => c.reaction.t1.r), 2)}（${ups} 次上漲、${used.length - ups} 次下跌或持平），相對大盤平均 ${tpct(avg((c) => c.reaction.t1.ex), 2)}；5 個交易日後平均 ${tpct(avg((c) => c.reaction.t5?.r), 2)}。`);
+    if (used.length < 10) parts.push(`<br><span class="f-err">樣本只有 ${used.length} 場，平均值容易被單一事件左右，僅供參考。</span>`);
   }
   sum.innerHTML = parts.join('') || '近兩年的法說會都早於可取得的股價資料。';
 
@@ -162,6 +174,7 @@ export function renderFundamentals(ctx) {
   }
   if (!ctx.fund) {
     ['#revSum', '#qSum', '#confSum'].forEach((s) => { $(s).textContent = ctx.error || '載入中…'; });
+    ['#revAsOf', '#qAsOf', '#confAsOf'].forEach((s) => { $(s).textContent = ''; });
     $('#revBars').innerHTML = ''; $('#qTable').innerHTML = ''; $('#confList').innerHTML = ''; $('#confMore').hidden = true;
     $('#fundSrc').textContent = '';
     return;

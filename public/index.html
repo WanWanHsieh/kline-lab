@@ -97,8 +97,9 @@
     <aside>
       <section class="card panel">
         <h2>技術訊號 <small>依日K收盤／盤中即時價</small></h2>
-        <div class="score"><span>偏空</span><div class="meter"><i id="meterI"></i></div><span>偏多</span></div>
+        <p class="sig-base" id="sigBase"></p>
         <ul class="sig" id="signals"></ul>
+        <p class="sig-note">「段」是連續處於同一狀態的期間，同一段裡的天數走勢高度相關，實際可參考的樣本數比較接近段數。歷史統計只描述這檔股票過去的表現，不代表未來。</p>
       </section>
       <section class="card panel">
         <h2>區間統計</h2>
@@ -107,6 +108,49 @@
     </aside>
   </div>
 
+  <section class="card fund" aria-labelledby="chipsTitle">
+    <header class="fund-head">
+      <h2 id="chipsTitle">評價與籌碼</h2>
+      <span class="src" id="chipsSrc"></span>
+    </header>
+    <section class="f-block" aria-labelledby="valTitle">
+      <div class="f-h">
+        <h3 id="valTitle">評價區間 <span class="asof" id="valAsOf"></span></h3>
+        <div class="tabs" id="valTabs" role="group" aria-label="評價指標">
+          <button type="button" data-k="per" aria-pressed="true">本益比</button>
+          <button type="button" data-k="pbr">股價淨值比</button>
+          <button type="button" data-k="dy">殖利率</button>
+        </div>
+      </div>
+      <div class="val-tiles" id="valTiles"></div>
+      <p class="f-sum" id="valSum">載入中…</p>
+      <div class="mini-chart" id="valChart"></div>
+      <p class="f-note">本益比以近四季 EPS 計算、股價淨值比以最近一季淨值計算，由證交所／櫃買中心每日公布。獲利快速成長或衰退時，本益比會跟著大幅變動，要搭配下方的 EPS 成長率一起看。</p>
+    </section>
+    <div class="fund-grid">
+      <section class="f-block" aria-labelledby="instTitle">
+        <div class="f-h">
+          <h3 id="instTitle">三大法人買賣超 <span class="asof" id="instAsOf"></span></h3>
+          <div class="tabs" id="instTabs" role="group" aria-label="法人別">
+            <button type="button" data-k="total" aria-pressed="true">合計</button>
+            <button type="button" data-k="foreign">外資</button>
+            <button type="button" data-k="trust">投信</button>
+            <button type="button" data-k="dealer">自營商</button>
+          </div>
+        </div>
+        <p class="f-sum" id="instSum">載入中…</p>
+        <div class="tscroll"><table class="qt num" id="instTable"></table></div>
+        <div class="mini-chart" id="instChart"></div>
+      </section>
+      <section class="f-block" aria-labelledby="marginTitle">
+        <h3 id="marginTitle">融資融券 <span class="asof" id="marginAsOf"></span></h3>
+        <p class="f-sum" id="marginSum">載入中…</p>
+        <div class="mini-chart" id="marginChart"></div>
+        <div class="revlegend"><span><i style="background:var(--ma5)"></i>融資餘額（右軸，張）</span><span><i style="background:var(--ma60)"></i>融券餘額（左軸，張）</span></div>
+      </section>
+    </div>
+  </section>
+
   <section class="card fund" aria-labelledby="fundTitle">
     <header class="fund-head">
       <h2 id="fundTitle">基本面與法說會</h2>
@@ -114,18 +158,18 @@
     </header>
     <div class="fund-grid">
       <section class="f-block" aria-labelledby="revTitle">
-        <h3 id="revTitle">月營收</h3>
+        <h3 id="revTitle">月營收 <span class="asof" id="revAsOf"></span></h3>
         <p class="f-sum" id="revSum">載入中…</p>
         <div class="revbars" id="revBars" role="img" aria-label="近 24 個月營收長條圖"></div>
       </section>
       <section class="f-block" aria-labelledby="qTitle">
-        <h3 id="qTitle">季度財報</h3>
+        <h3 id="qTitle">季度財報 <span class="asof" id="qAsOf"></span></h3>
         <p class="f-sum" id="qSum">載入中…</p>
         <div class="tscroll"><table class="qt num" id="qTable"></table></div>
       </section>
     </div>
     <section class="f-block" aria-labelledby="confTitle">
-      <h3 id="confTitle">法說會與股價反應</h3>
+      <h3 id="confTitle">法說會與股價反應 <span class="asof" id="confAsOf"></span></h3>
       <p class="f-sum" id="confSum">載入中…</p>
       <p class="f-note">股價反應以法說會前最後一個收盤價為基準：盤後（13:30 以後）召開以當天收盤為基準，盤前或盤中召開以前一交易日收盤為基準。「相對大盤」為同期間扣除加權指數漲跌後的差額。</p>
       <ol class="conf" id="confList"></ol>

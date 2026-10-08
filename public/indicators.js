@@ -90,15 +90,30 @@ export function compute(bars) {
   };
 }
 
-// 最近 look 根內 a 是否穿越 b
-export function crossed(a, b, look = 5) {
-  const n = a.length;
-  for (let i = n - 1; i >= Math.max(1, n - look); i--) {
+// 截至第 end 根為止，最近 look 根內 a 是否穿越 b
+export function crossed(a, b, look = 5, end = a.length - 1) {
+  for (let i = end; i >= Math.max(1, end - look + 1); i--) {
     if (!Number.isFinite(a[i - 1]) || !Number.isFinite(b[i - 1])) break;
-    if (a[i - 1] <= b[i - 1] && a[i] > b[i]) return { dir: 'golden', ago: n - 1 - i };
-    if (a[i - 1] >= b[i - 1] && a[i] < b[i]) return { dir: 'death', ago: n - 1 - i };
+    if (a[i - 1] <= b[i - 1] && a[i] > b[i]) return { dir: 'golden', ago: end - i };
+    if (a[i - 1] >= b[i - 1] && a[i] < b[i]) return { dir: 'death', ago: end - i };
   }
   return null;
+}
+
+// 百分位：current 高於 values 中多少比例（相同值算一半）
+export function percentileRank(values, current) {
+  const v = values.filter(Number.isFinite);
+  if (!v.length || !Number.isFinite(current)) return null;
+  let below = 0, equal = 0;
+  for (const x of v) { if (x < current) below++; else if (x === current) equal++; }
+  return (below + equal / 2) / v.length;
+}
+
+export function quantile(values, q) {
+  const v = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const pos = (v.length - 1) * q, lo = Math.floor(pos), hi = Math.ceil(pos);
+  return v[lo] + (v[hi] - v[lo]) * (pos - lo);
 }
 
 // 台股升降單位

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sma, rsi, kd, crossed, mergeLive, twTick } from '../public/indicators.js';
+import { sma, rsi, kd, crossed, mergeLive, twTick, percentileRank, quantile } from '../public/indicators.js';
 
 test('sma', () => {
   const o = sma([1, 2, 3, 4, 5], 3);
@@ -41,4 +41,20 @@ test('twTick 台股升降單位', () => {
   assert.equal(twTick(45), 0.05);
   assert.equal(twTick(580), 1);
   assert.equal(twTick(2550), 5);
+});
+
+test('crossed 可指定截止的 K 棒', () => {
+  // 第 2 根黃金交叉；截至第 3 根時是 1 根前，截至第 1 根時還沒發生
+  assert.deepEqual(crossed([1, 1, 3, 4], [2, 2, 2, 2], 5, 3), { dir: 'golden', ago: 1 });
+  assert.equal(crossed([1, 1, 3, 4], [2, 2, 2, 2], 5, 1), null);
+});
+
+test('percentileRank 與 quantile', () => {
+  const v = [10, 20, 30, 40, 50];
+  assert.equal(percentileRank(v, 35), 0.6);
+  assert.equal(percentileRank(v, 30), 0.5);
+  assert.equal(percentileRank([], 1), null);
+  assert.equal(quantile(v, 0.5), 30);
+  assert.equal(quantile(v, 0.25), 20);
+  assert.equal(quantile([NaN, 4, null, 2], 1), 4);
 });

@@ -1,0 +1,216 @@
+// 評價區間（本益比、股價淨值比、殖利率）與籌碼（三大法人、融資融券）
+
+import { percentileRank, quantile } from './indicators.js';
+import { asOfText } from './fundamentals.js';
+
+const $ = (s) => document.querySelector(s);
+const fin = Number.isFinite;
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const tone = (x) => (x > 0 ? 'up' : x < 0 ? 'down' : 'flat');
+const pct = (x, d = 1) => (fin(x) ? (x > 0 ? '+' : '') + (x * 100).toFixed(d) + '%' : '—');
+const tpct = (x, d = 1) => `<span class="${tone(x)}">${pct(x, d)}</span>`;
+const fv = (x) => (fin(x) ? Math.round(x).toLocaleString('zh-TW') : '—');
+const signed = (x) => (fin(x) ? `<span class="${tone(x)}">${x > 0 ? '+' : ''}${fv(x)}</span>` : '—');
+
+let valKey = 'per', instKey = 'total', lastCtx = null, bound = false;
+
+/* ---------- 迷你圖表 ---------- */
+const charts = {};
+function chart(id, opts) {
+  if (!charts[id]) charts[id] = { c: window.LightweightCharts.createChart($('#' + id), opts), series: [] };
+  const ch = charts[id];
+  ch.c.applyOptions(opts);
+  ch.series.forEach((s) => ch.c.removeSeries(s));
+  ch.series = [];
+  return ch;
+}
+function add(ch, kind, opts) { const s = ch.c[`add${kind}Series`](opts); ch.series.push(s); return s; }
+function clearChart(id) { if (charts[id]) { charts[id].series.forEach((s) => charts[id].c.removeSeries(s)); charts[id].series = []; } }
+
+function showError(ids, msg) {
+  ids.sum.innerHTML = `<span class="f-err">${esc(msg)}</span>`;
+  ids.chart.hidden = true;
+  clearChart(ids.chart.id);
+}
+
+/* ---------- 評價區間 ---------- */
+const META = {
+  per: { name: '本益比', d: 1, fmt: (v) => `${v.toFixed(1)} 倍` },
+  pbr: { name: '股價淨值比', d: 2, fmt: (v) => `${v.toFixed(2)} 倍` },
+  dy: { name: '殖利率', d: 2, fmt: (v) => `${v.toFixed(2)}%` },
+};
+
+function renderValuation(ctx) {
+  const res = ctx.chips?.valuation, tiles = $('#valTiles'), sum = $('#valSum'), el = $('#valChart');
+  $('#valAsOf').textContent = '';
+  if (res?.error || !res?.data?.length) {
+    tiles.innerHTML = '';
+    showError({ sum, chart: el }, res?.error || '沒有評價資料');
+    return;
+  }
+  const rows = res.data, last = rows.at(-1);
+  $('#valAsOf').textContent = asOfText(res, last.date);
+  const years = Math.max(1, Math.round((Date.parse(last.date) - Date.parse(rows[0].date)) / 31557600000));
+  const yearAgo = new Date(Date.parse(last.date) - 365 * 86400000).toISOString().slice(0, 10);
+  const stats = {};
+  for (const k of Object.keys(META)) {
+    const all = rows.map((r) => r[k]), cur = last[k];
+    stats[k] = {
+      cur,
+      p: percentileRank(all, cur),
+      p1: percentileRank(rows.filter((r) => r.date >= yearAgo).map((r) => r[k]), cur),
+      min: quantile(all, 0), q20: quantile(all, 0.2), med: quantile(all, 0.5), q80: quantile(all, 0.8), max: quantile(all, 1),
+    };
+  }
+
+  tiles.innerHTML = Object.entries(META).map(([k, m]) => {
+    const s = stats[k];
+    const val = fin(s.cur) ? m.fmt(s.cur) : '—';
+    const note = fin(s.p) ? `高於近 ${years} 年 ${Math.round(s.p * 100)}% 的交易日` : k === 'per' ? '近四季虧損，無本益比' : '無資料';
+    return `<button type="button" class="tile" data-k="${k}" aria-pressed="${k === valKey}"><span class="l">${m.name}</span><span class="v">${val}</span><span class="p">${note}</span>${fin(s.p) ? `<span class="prank" aria-hidden="true"><i style="left:${(s.p * 100).toFixed(1)}%"></i></span>` : ''}</button>`;
+  }).join('');
+
+  const m = META[valKey], s = stats[valKey];
+  if (!fin(s.cur)) {
+    sum.innerHTML = `<span class="f-err">${valKey === 'per' ? '公司近四季合計虧損，沒有本益比；可改看股價淨值比。' : '目前沒有這項數值。'}</span>`;
+  } else {
+    let h = `${m.name}目前 <b>${m.fmt(s.cur)}</b>，高於近 ${years} 年 <b>${Math.round(s.p * 100)}%</b> 的交易日`;
+    if (fin(s.p1)) h += `、近 1 年 ${Math.round(s.p1 * 100)}% 的交易日`;
+    h += `。近 ${years} 年最低 ${m.fmt(s.min)}、最高 ${m.fmt(s.max)}，中位數 ${m.fmt(s.med)}；`
+      + `有六成的交易日落在 ${m.fmt(s.q20)} – ${m.fmt(s.q80)} 之間（20 至 80 百分位）。`;
+    if (valKey === 'dy') h += ' 殖利率和本益比方向相反：殖利率越高，代表以目前股價計算的現金股利報酬越高。';
+    sum.innerHTML = h;
+  }
+
+  el.hidden = false;
+  const p = ctx.palette(), ch = chart('valChart', ctx.chartOpts());
+  const line = add(ch, 'Line', { color: p.accent, lineWidth: 1.5, priceLineVisible: false, priceFormat: { type: 'price', precision: m.d, minMove: 10 ** -m.d } });
+  line.setData(rows.map((r) => (fin(r[valKey]) ? { time: r.date, value: r[valKey] } : { time: r.date })));
+  [[s.q20, '20 百分位'], [s.med, '中位數'], [s.q80, '80 百分位']].forEach(([v, title]) => {
+    if (fin(v)) line.createPriceLine({ price: v, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title });
+  });
+  ch.c.timeScale().fitContent();
+}
+
+/* ---------- 三大法人 ---------- */
+const GROUPS = [['foreign', '外資'], ['trust', '投信'], ['dealer', '自營商'], ['total', '合計']];
+const sumLast = (list, key, n) => list.slice(-n).reduce((a, d) => a + d[key], 0);
+function streak(list, key) {
+  const s = Math.sign(list.at(-1)[key]);
+  if (!s) return 0;
+  let n = 0;
+  for (let i = list.length - 1; i >= 0 && Math.sign(list[i][key]) === s; i--) n++;
+  return n * s;
+}
+const streakText = (n) => (n > 0 ? `<span class="up">連 ${n} 日買超</span>` : n < 0 ? `<span class="down">連 ${-n} 日賣超</span>` : '—');
+const bs = (x) => (x > 0 ? `買超 <span class="up">${fv(x)}</span> 張` : x < 0 ? `賣超 <span class="down">${fv(-x)}</span> 張` : '持平');
+
+function renderInstitutional(ctx) {
+  const res = ctx.chips?.institutional, sum = $('#instSum'), table = $('#instTable'), el = $('#instChart');
+  $('#instAsOf').textContent = '';
+  if (res?.error || !res?.data?.length) {
+    table.innerHTML = '';
+    showError({ sum, chart: el }, res?.error || '沒有法人買賣資料');
+    return;
+  }
+  const list = res.data, L = list.at(-1);
+  $('#instAsOf').textContent = asOfText(res, L.date);
+  let h = `最新交易日 ${L.date}：外資${bs(L.foreign)}、投信${bs(L.trust)}、自營商${bs(L.dealer)}，合計${bs(L.total)}`;
+  const vol = ctx.bars?.find((b) => b.time === L.date)?.volume;
+  if (vol > 0 && L.total) h += `，約占當日成交量 ${(Math.abs(L.total) / vol * 100).toFixed(1)}%`;
+  h += '。';
+  const notes = [['foreign', '外資'], ['trust', '投信']]
+    .map(([k, name]) => { const s = streak(list, k); return Math.abs(s) >= 3 ? `${name}已連續 ${Math.abs(s)} 個交易日${s > 0 ? '買超' : '賣超'}` : null; })
+    .filter(Boolean);
+  if (notes.length) h += ` ${notes.join('；')}。`;
+  sum.innerHTML = h;
+
+  table.innerHTML = `<thead><tr><th>法人（張）</th><th>${L.date.slice(5)}</th><th>近 5 日</th><th>近 20 日</th><th>近 60 日</th><th>連續</th></tr></thead><tbody>${
+    GROUPS.map(([k, name]) => `<tr class="${k === 'total' ? 'latest' : ''}"><td>${name}</td><td>${signed(L[k])}</td><td>${signed(sumLast(list, k, 5))}</td><td>${signed(sumLast(list, k, 20))}</td><td>${signed(sumLast(list, k, 60))}</td><td>${streakText(streak(list, k))}</td></tr>`).join('')
+  }</tbody>`;
+
+  el.hidden = false;
+  const p = ctx.palette(), opts = ctx.chartOpts();
+  const ch = chart('instChart', { ...opts, leftPriceScale: { visible: true, borderColor: p.line } });
+  const hist = add(ch, 'Histogram', { priceLineVisible: false, lastValueVisible: false, priceFormat: { type: 'volume' } });
+  hist.setData(list.map((d) => ({ time: d.date, value: d[instKey], color: d[instKey] >= 0 ? p.up : p.down })));
+  let acc = 0;
+  const cum = add(ch, 'Line', { priceScaleId: 'left', color: p.accent, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, priceFormat: { type: 'volume' } });
+  cum.setData(list.map((d) => ({ time: d.date, value: (acc += d[instKey]) })));
+  ch.c.timeScale().fitContent();
+}
+
+/* ---------- 融資融券 ---------- */
+function renderMargin(ctx) {
+  const res = ctx.chips?.margin, sum = $('#marginSum'), el = $('#marginChart');
+  $('#marginAsOf').textContent = '';
+  const rows = (res?.data || []).filter((r) => fin(r.margin));
+  if (res?.error || !rows.length) {
+    showError({ sum, chart: el }, res?.error || '沒有融資融券資料（部分股票不能信用交易）');
+    return;
+  }
+  const L = rows.at(-1), P = rows.at(-21) ?? rows[0];
+  $('#marginAsOf').textContent = asOfText(res, L.date);
+  const close = (d) => ctx.bars?.find((b) => b.time === d)?.close;
+  const mChg = P.margin ? L.margin / P.margin - 1 : null;
+  const pxChg = close(L.date) && close(P.date) ? close(L.date) / close(P.date) - 1 : null;
+  let h = `融資餘額 <b>${fv(L.margin)} 張</b>（${L.date}，單日 ${signed(L.marginChange)} 張），近 20 個交易日 ${tpct(mChg)}`;
+  if (fin(pxChg)) h += `，同期股價 ${tpct(pxChg)}`;
+  h += `；融券餘額 ${fv(L.short)} 張（單日 ${signed(L.shortChange)} 張）`;
+  if (L.margin > 0 && fin(L.short)) h += `，券資比 ${(L.short / L.margin * 100).toFixed(2)}%`;
+  h += '。';
+  if (fin(mChg) && fin(pxChg) && Math.abs(mChg) >= 0.05) {
+    h += mChg > 0 && pxChg < 0 ? ' 融資增加但股價下跌：散戶用借款加碼、股價卻走弱。'
+      : mChg < 0 && pxChg > 0 ? ' 融資減少但股價上漲：漲勢不是靠融資推動。'
+        : mChg > 0 ? ' 融資與股價同步增加。' : ' 融資與股價同步減少。';
+  }
+  sum.innerHTML = h;
+
+  el.hidden = false;
+  const p = ctx.palette(), opts = ctx.chartOpts();
+  const ch = chart('marginChart', { ...opts, leftPriceScale: { visible: true, borderColor: p.line } });
+  const vol = { type: 'volume' };
+  add(ch, 'Line', { color: p.ma5, lineWidth: 1.5, priceLineVisible: false, priceFormat: vol }).setData(rows.map((r) => ({ time: r.date, value: r.margin })));
+  add(ch, 'Line', { priceScaleId: 'left', color: p.ma60, lineWidth: 1.5, priceLineVisible: false, priceFormat: vol }).setData(rows.filter((r) => fin(r.short)).map((r) => ({ time: r.date, value: r.short })));
+  ch.c.timeScale().fitContent();
+}
+
+/* ---------- 對外 ---------- */
+export function renderChips(ctx) {
+  lastCtx = ctx;
+  if (!bound) {
+    $('#valTiles').addEventListener('click', (e) => {
+      const t = e.target.closest('.tile');
+      if (!t) return;
+      valKey = t.dataset.k;
+      $('#valTabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === valKey));
+      renderValuation(lastCtx);
+    });
+    $('#valTabs').addEventListener('click', (e) => {
+      const t = e.target.closest('button');
+      if (!t) return;
+      valKey = t.dataset.k;
+      $('#valTabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === t));
+      renderValuation(lastCtx);
+    });
+    $('#instTabs').addEventListener('click', (e) => {
+      const t = e.target.closest('button');
+      if (!t) return;
+      instKey = t.dataset.k;
+      $('#instTabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === t));
+      renderInstitutional(lastCtx);
+    });
+    bound = true;
+  }
+  if (!ctx.chips) {
+    ['#valSum', '#instSum', '#marginSum'].forEach((s) => { $(s).textContent = ctx.error || '載入中…'; });
+    $('#valTiles').innerHTML = ''; $('#instTable').innerHTML = '';
+    ['valChart', 'instChart', 'marginChart'].forEach(clearChart);
+    $('#chipsSrc').textContent = '';
+    return;
+  }
+  $('#chipsSrc').textContent = ctx.chips.sources.length ? `資料來源：${ctx.chips.sources.join('、')}` : '';
+  renderValuation(ctx);
+  renderInstitutional(ctx);
+  renderMargin(ctx);
+}
