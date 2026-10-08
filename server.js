@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -59,7 +59,9 @@ const routes = {
   '/api/search': async (p) => ({ results: await search(p.get('q')) }),
 };
 
-async function serveStatic(pathname, res) {
+// 靜態檔：每次都要求瀏覽器先問伺服器有沒有新版（no-cache + ETag）。
+// 沒改的檔案回 304，不必重新下載；部署新版後手機也不會沿用舊的 CSS／JS。
+async function serveStatic(pathname, req, res) {
   const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
   const file = path.join(PUBLIC, rel);
   if (!file.startsWith(PUBLIC + path.sep)) {
@@ -67,8 +69,15 @@ async function serveStatic(pathname, res) {
     return;
   }
   try {
+    const info = await stat(file);
+    const etag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
+    const headers = { 'Cache-Control': 'no-cache', ETag: etag };
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, headers).end();
+      return;
+    }
     const body = await readFile(file);
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    res.writeHead(200, { ...headers, 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
     res.end(body);
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
@@ -80,7 +89,7 @@ const server = http.createServer(async (req, res) => {
   const route = routes[url.pathname];
   if (!route) {
     if (url.pathname.startsWith('/api/')) return sendJSON(res, 404, { error: '沒有這個 API' });
-    return serveStatic(url.pathname, res);
+    return serveStatic(url.pathname, req, res);
   }
   try {
     sendJSON(res, 200, await route(url.searchParams));

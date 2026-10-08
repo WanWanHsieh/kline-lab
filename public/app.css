@@ -325,3 +325,7 @@ ul.news{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
   .sec-tabs button{padding:9px 12px;font-size:13.5px}
   .qt th,.qt td{padding:5px 6px}
 }
+/* iPhone Safari：輸入框字級小於 16px 時，點進去會自動放大整個畫面，看起來像跑版 */
+@media (max-width:600px){
+  .search input,.auth-row input{font-size:16px}
+}
