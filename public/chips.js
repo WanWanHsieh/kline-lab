@@ -1,7 +1,7 @@
 // 評價區間（本益比、股價淨值比、殖利率）與籌碼（三大法人、融資融券）
 
 import { percentileRank, quantile } from './indicators.js';
-import { asOfText } from './fundamentals.js';
+import { asOfText, PER_DISTORT } from './fundamentals.js';
 
 const $ = (s) => document.querySelector(s);
 const fin = Number.isFinite;
@@ -12,7 +12,9 @@ const tpct = (x, d = 1) => `<span class="${tone(x)}">${pct(x, d)}</span>`;
 const fv = (x) => (fin(x) ? Math.round(x).toLocaleString('zh-TW') : '—');
 const signed = (x) => (fin(x) ? `<span class="${tone(x)}">${x > 0 ? '+' : ''}${fv(x)}</span>` : '—');
 
-let valKey = 'per', instKey = 'total', lastCtx = null, bound = false;
+const perDistorted = (per) => !fin(per) || per > PER_DISTORT;
+
+let valKey = null, instKey = 'total', lastCtx = null, bound = false; // valKey 為 null 時依資料自動選
 
 /* ---------- 迷你圖表 ---------- */
 const charts = {};
@@ -63,31 +65,50 @@ function renderValuation(ctx) {
     };
   }
 
+  const perBad = perDistorted(stats.per.cur);
+  const perHighShare = rows.filter((r) => r.per > PER_DISTORT).length / rows.length;
+  if (perBad) { stats.per.p = null; stats.per.p1 = null; }
+  // 本益比失真時預設改看股價淨值比
+  const key = valKey ?? (perBad ? 'pbr' : 'per');
+
   tiles.innerHTML = Object.entries(META).map(([k, m]) => {
     const s = stats[k];
     const val = fin(s.cur) ? m.fmt(s.cur) : '—';
-    const note = fin(s.p) ? `高於近 ${years} 年 ${Math.round(s.p * 100)}% 的交易日` : k === 'per' ? '近四季虧損，無本益比' : '無資料';
-    return `<button type="button" class="tile" data-k="${k}" aria-pressed="${k === valKey}"><span class="l">${m.name}</span><span class="v">${val}</span><span class="p">${note}</span>${fin(s.p) ? `<span class="prank" aria-hidden="true"><i style="left:${(s.p * 100).toFixed(1)}%"></i></span>` : ''}</button>`;
+    const note = k === 'per' && perBad
+      ? (fin(s.cur) ? '獲利偏低，本益比失真' : '近四季虧損，無本益比')
+      : fin(s.p) ? `高於近 ${years} 年 ${Math.round(s.p * 100)}% 的交易日` : '無資料';
+    return `<button type="button" class="tile" data-k="${k}" aria-pressed="${k === key}"><span class="l">${m.name}</span><span class="v">${val}</span><span class="p">${note}</span>${fin(s.p) ? `<span class="prank" aria-hidden="true"><i style="left:${(s.p * 100).toFixed(1)}%"></i></span>` : ''}</button>`;
   }).join('');
 
-  const m = META[valKey], s = stats[valKey];
-  if (!fin(s.cur)) {
-    sum.innerHTML = `<span class="f-err">${valKey === 'per' ? '公司近四季合計虧損，沒有本益比；可改看股價淨值比。' : '目前沒有這項數值。'}</span>`;
+  $('#valTabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === key));
+  const m = META[key], s = stats[key];
+  if (key === 'per' && perBad) {
+    sum.innerHTML = fin(s.cur)
+      ? `本益比目前 <b>${m.fmt(s.cur)}</b>。近四季 EPS 很低，本益比超過 ${PER_DISTORT} 倍時主要反映獲利偏低，不適合拿來判斷股價貴或便宜，所以不計算百分位。這種情況可以改看股價淨值比，或觀察營收和毛利率是否在改善。`
+      : '<span class="f-err">公司近四季合計虧損，沒有本益比。可以改看股價淨值比，或觀察營收和毛利率是否在改善。</span>';
+  } else if (!fin(s.cur)) {
+    sum.innerHTML = '<span class="f-err">目前沒有這項數值。</span>';
   } else {
     let h = `${m.name}目前 <b>${m.fmt(s.cur)}</b>，高於近 ${years} 年 <b>${Math.round(s.p * 100)}%</b> 的交易日`;
     if (fin(s.p1)) h += `、近 1 年 ${Math.round(s.p1 * 100)}% 的交易日`;
     h += `。近 ${years} 年最低 ${m.fmt(s.min)}、最高 ${m.fmt(s.max)}，中位數 ${m.fmt(s.med)}；`
       + `有六成的交易日落在 ${m.fmt(s.q20)} – ${m.fmt(s.q80)} 之間（20 至 80 百分位）。`;
-    if (valKey === 'dy') h += ' 殖利率和本益比方向相反：殖利率越高，代表以目前股價計算的現金股利報酬越高。';
+    if (key === 'dy') h += ' 殖利率和本益比方向相反：殖利率越高，代表以目前股價計算的現金股利報酬越高。';
+    if (key === 'per' && perHighShare >= 0.1) h += ` 注意：近 ${years} 年有 ${Math.round(perHighShare * 100)}% 的交易日本益比超過 ${PER_DISTORT} 倍（獲利偏低的期間），歷史區間被拉高，百分位的參考性較低。`;
     sum.innerHTML = h;
   }
 
   el.hidden = false;
   const p = ctx.palette(), ch = chart('valChart', ctx.chartOpts());
-  const line = add(ch, 'Line', { color: p.accent, lineWidth: 1.5, priceLineVisible: false, priceFormat: { type: 'price', precision: m.d, minMove: 10 ** -m.d } });
-  line.setData(rows.map((r) => (fin(r[valKey]) ? { time: r.date, value: r[valKey] } : { time: r.date })));
+  // 本益比目前正常、但歷史上有失真的高點時，Y 軸只畫到 PER_DISTORT，避免被極端值壓扁
+  const capAxis = key === 'per' && !perBad && perHighShare > 0;
+  const line = add(ch, 'Line', {
+    color: p.accent, lineWidth: 1.5, priceLineVisible: false, priceFormat: { type: 'price', precision: m.d, minMove: 10 ** -m.d },
+    ...(capAxis ? { autoscaleInfoProvider: () => ({ priceRange: { minValue: Math.min(s.min, 0), maxValue: PER_DISTORT } }) } : {}),
+  });
+  line.setData(rows.map((r) => (fin(r[key]) ? { time: r.date, value: r[key] } : { time: r.date })));
   [[s.q20, '20 百分位'], [s.med, '中位數'], [s.q80, '80 百分位']].forEach(([v, title]) => {
-    if (fin(v)) line.createPriceLine({ price: v, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title });
+    if (fin(v) && !(key === 'per' && perBad)) line.createPriceLine({ price: v, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title });
   });
   ch.c.timeScale().fitContent();
 }
@@ -176,6 +197,8 @@ function renderMargin(ctx) {
 }
 
 /* ---------- 對外 ---------- */
+export function resetChips() { valKey = null; }
+
 export function renderChips(ctx) {
   lastCtx = ctx;
   if (!bound) {

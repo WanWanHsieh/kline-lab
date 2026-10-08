@@ -86,7 +86,10 @@ function renderRevenue(res, cur) {
 }
 
 /* ---------- 季度財報 ---------- */
-function renderQuarterly(res, cur, price) {
+// 本益比超過這個值時，代表獲利太低，數字失真
+export const PER_DISTORT = 100;
+
+function renderQuarterly(res, cur, price, official) {
   const sum = $('#qSum'), table = $('#qTable');
   $('#qAsOf').textContent = res?.data?.length ? asOfText(res, res.data.at(-1).label) : '';
   if (res?.error || !res?.data?.length) {
@@ -102,7 +105,12 @@ function renderQuarterly(res, cur, price) {
   if (last4.length === 4 && last4.every((q) => fin(q.eps))) {
     const ttm = last4.reduce((a, q) => a + q.eps, 0);
     h += ` 近四季 EPS 合計 <b>${ttm.toFixed(2)} ${u}</b>`;
-    if (fin(price) && ttm > 0) h += `，以目前股價 ${price.toLocaleString('en-US')} 計算，本益比約 <b>${(price / ttm).toFixed(1)} 倍</b>`;
+    // 台股優先用證交所公布的本益比，和「評價區間」一致；沒有時才自己算
+    const pe = official?.per ?? (fin(price) && ttm > 0 ? price / ttm : null);
+    const src = official?.per != null ? `（證交所 ${official.date.slice(5)} 公布）` : `（以目前股價 ${fin(price) ? price.toLocaleString('en-US') : '—'} 計算）`;
+    if (ttm <= 0) h += '，近四季合計虧損，沒有本益比';
+    else if (fin(pe) && pe > PER_DISTORT) h += `，本益比 ${pe.toFixed(1)} 倍${src}；獲利偏低，本益比失真，不適合用來判斷股價貴或便宜`;
+    else if (fin(pe)) h += `，本益比約 <b>${pe.toFixed(1)} 倍</b>${src}`;
     h += '。';
   }
   sum.innerHTML = h;
@@ -182,7 +190,7 @@ export function renderFundamentals(ctx) {
   const cur = ctx.fund.currency || ctx.quote?.currency;
   $('#fundSrc').textContent = `資料來源：${ctx.fund.sources.join('、')}`;
   renderRevenue(ctx.fund.monthly, cur);
-  renderQuarterly(ctx.fund.quarterly, cur, ctx.quote?.price);
+  renderQuarterly(ctx.fund.quarterly, cur, ctx.quote?.price, ctx.officialPer);
   renderConferences(ctx);
 }
 

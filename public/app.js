@@ -1,6 +1,6 @@
 import { compute, crossed, mergeLive } from './indicators.js';
 import { renderFundamentals, resetFundamentals } from './fundamentals.js';
-import { renderChips } from './chips.js';
+import { renderChips, resetChips } from './chips.js';
 
 const $ = (s) => document.querySelector(s);
 const LC = window.LightweightCharts;
@@ -484,6 +484,7 @@ function renderFund() {
     bars: state.bars,
     indexBars: isTwSym(state.symbol) ? state.twiiBars : null,
     quote: state.quotes.get(state.symbol),
+    officialPer: state.chips?.valuation?.data?.at(-1) ?? null, // 證交所公布的本益比
   });
 }
 
@@ -504,6 +505,7 @@ async function loadChips(sym, seq) {
     state.chipsErr = e.message;
   }
   renderChipsNow();
+  if (state.fund) renderFund(); // 季報摘要改用證交所本益比
 }
 
 async function loadFundamentals(sym, seq) {
@@ -533,7 +535,7 @@ async function selectSymbol(sym) {
   clear(main, mainReg); clear(sub, subReg);
   showChartMsg('載入中…');
   renderTickers(); renderQuote(); renderLegend(null); renderSignals(); $('#stats').innerHTML = '';
-  resetFundamentals(); renderFund(); renderChipsNow();
+  resetFundamentals(); resetChips(); renderFund(); renderChipsNow();
   loadFundamentals(sym, seq);
   loadChips(sym, seq);
 
