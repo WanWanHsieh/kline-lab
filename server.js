@@ -35,6 +35,11 @@ function requireSymbol(params) {
 
 const routes = {
   '/healthz': async () => ({ ok: true }),
+  // 前端登入用的 Supabase 設定。anon key 本來就是公開給瀏覽器用的，資料安全靠資料表的 RLS 權限
+  '/api/config': async () => ({
+    supabaseUrl: process.env.SUPABASE_URL || null,
+    supabaseAnonKey: process.env.SUPABASE_ANON_KEY || null,
+  }),
   '/api/quote': async (p) => {
     const symbols = [...new Set((p.get('symbols') || '').split(',').map(normalizeSymbol).filter(Boolean))].slice(0, 40);
     if (!symbols.length) throw new HttpError(400, '請提供 symbols 參數，例如 ?symbols=2330,AAPL');

@@ -233,6 +233,22 @@ ol.conf{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .sum-col li.none{display:block;color:var(--muted)}
 .stag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 5px;white-space:nowrap;margin-top:1px}
 
+/* 登入 */
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+dialog.auth{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);padding:18px 20px;width:min(420px,calc(100vw - 32px));box-shadow:0 12px 40px rgba(0,0,0,.3)}
+dialog.auth::backdrop{background:rgba(0,0,0,.45)}
+.auth-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.auth-head h2{margin:0;font-size:17px}
+dialog.auth .f-note{margin:0 0 14px}
+.btn.google{width:100%;padding:9px;font-size:14px}
+.auth-or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;margin:14px 0 10px}
+.auth-or::before,.auth-or::after{content:"";flex:1;border-top:1px solid var(--line)}
+#authForm label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+.auth-row{display:flex;gap:8px;flex-wrap:wrap}
+.auth-row input{flex:1 1 180px;min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--soft);padding:8px 10px}
+.auth-msg{margin:12px 0 0;font-size:13px;min-height:1.2em}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:8px 14px;border-radius:8px;font-size:13px;z-index:50;max-width:calc(100vw - 32px)}
+
 /* 技術面解讀 */
 .ta{padding:16px 18px;display:flex;flex-direction:column;gap:10px}
 .ta-body{display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.8;max-width:90ch}

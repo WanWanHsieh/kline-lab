@@ -6,6 +6,7 @@ import { renderLongTerm } from './longterm.js';
 import { renderSummary } from './summary.js';
 import { renderProfile } from './profile.js';
 import { analyze } from './ta.js';
+import { initAccount, saveWatch, mergeWatch } from './account.js';
 
 // 綜合評語用到所有區塊的資料，任何一塊更新（含即時報價）都重算
 function refreshSummary() {
@@ -676,6 +677,7 @@ async function selectSymbol(sym) {
   const seq = ++state.loadSeq;
   state.symbol = sym;
   history.replaceState(null, '', '#' + sym);
+  store.set('kl-last', sym); // 登入跳轉回來時網址沒有 #代號，用這個回到原本的股票
   ta = null; // 避免切換股票時短暫畫出上一檔的支撐壓力
   state.bars = []; state.ind = null; state.hist = null; state.intra = null; lastPrice = null;
   state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null; state.news = null; state.newsErr = null; state.longterm = null; state.longtermErr = null; state.profile = null; state.profileErr = null;
@@ -841,7 +843,7 @@ $('#tickers').addEventListener('click', (e) => {
   const rm = e.target.closest('[data-rm]');
   if (rm) {
     state.watch = state.watch.filter((s) => s !== rm.dataset.rm);
-    store.set('kl-watch', state.watch);
+    persistWatch();
     renderTickers(); renderQuote();
     return;
   }
@@ -852,7 +854,7 @@ $('#starBtn').addEventListener('click', () => {
   const s = state.symbol;
   if (!s) return;
   state.watch = state.watch.includes(s) ? state.watch.filter((x) => x !== s) : [...state.watch, s];
-  store.set('kl-watch', state.watch);
+  persistWatch();
   renderTickers(); renderQuote();
 });
 $('#ranges').addEventListener('click', (e) => {
@@ -900,8 +902,37 @@ $('#themeBtn').addEventListener('click', () => {
 });
 try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (state.theme === 'system') redraw(); }); } catch { /* 舊瀏覽器 */ }
 
+/* ---------- 自選股儲存與登入 ---------- */
+function persistWatch() {
+  store.set('kl-watch', state.watch);
+  saveWatch(state.watch); // 登入中才會存到雲端
+}
+let toastTimer;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 5000);
+}
+initAccount({
+  getLocalWatch: () => state.watch,
+  onWatchChange: (list, kind, msg) => {
+    if (list) {
+      state.watch = mergeWatch(list);
+      store.set('kl-watch', state.watch);
+      renderTickers(); renderQuote(); poll();
+      if (kind === 'remote') toast(`已載入雲端自選股（${state.watch.length} 檔）`);
+    }
+    if (kind === 'signout') toast('已登出，自選股保留在這台裝置上');
+    if (msg) toast(msg);
+  },
+});
+
 /* ---------- 啟動 ---------- */
 applyTheme();
 applySwap();
 const fromHash = decodeURIComponent(location.hash.slice(1));
-selectSymbol(/^[A-Za-z0-9.^\-]{1,15}$/.test(fromHash) ? fromHash : state.watch[0] || '2330');
+// 登入跳轉回來時網址沒有 #代號，回到上次看的股票
+const lastSym = store.get('kl-last', null);
+selectSymbol(/^[A-Za-z0-9.^\-]{1,15}$/.test(fromHash) ? fromHash : lastSym || state.watch[0] || '2330');

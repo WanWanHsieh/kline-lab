@@ -25,6 +25,7 @@
       <span class="status" id="status"><i></i><span>連線中</span></span>
       <button class="btn" id="colorMode" type="button">紅漲綠跌</button>
       <button class="btn" id="themeBtn" type="button" aria-label="切換深淺色">深色</button>
+      <button class="btn primary" id="authBtn" type="button" hidden>登入</button>
     </div>
   </header>
 
@@ -273,6 +274,25 @@
     技術指標皆由歷史價格計算，僅供學習與研究，不構成任何投資建議。
   </footer>
 </div>
+<dialog class="auth" id="authDialog" aria-labelledby="authTitle">
+  <div class="auth-head">
+    <h2 id="authTitle">登入 K線研究室</h2>
+    <button class="btn sm" id="authClose" type="button" aria-label="關閉">✕</button>
+  </div>
+  <p class="f-note">登入後，你的自選股會存在雲端，換手機或電腦都看得到同一份清單。第一次登入時，這台裝置上原本的自選股會自動合併進去。</p>
+  <button class="btn google" id="authGoogle" type="button">使用 Google 帳號登入</button>
+  <div class="auth-or"><span>或用 Email 收登入連結</span></div>
+  <form id="authForm">
+    <label for="authEmail">Email</label>
+    <div class="auth-row">
+      <input id="authEmail" type="email" autocomplete="email" required placeholder="you@example.com">
+      <button class="btn primary" id="authSend" type="submit">寄送登入連結</button>
+    </div>
+  </form>
+  <p class="auth-msg" id="authMsg" role="status"></p>
+</dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
