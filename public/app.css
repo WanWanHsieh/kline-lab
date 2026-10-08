@@ -233,6 +233,14 @@ ol.conf{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .sum-col li.none{display:block;color:var(--muted)}
 .stag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 5px;white-space:nowrap;margin-top:1px}
 
+/* 技術面解讀 */
+.ta{padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+.ta-body{display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.8;max-width:90ch}
+.ta-body p{margin:0;display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:10px}
+.ta-k{color:var(--muted);font-weight:500;font-size:13px;padding-top:2px}
+.ta-body p.watch{background:var(--soft);border-radius:8px;padding:8px 10px}
+@media (max-width:600px){.ta-body p{grid-template-columns:minmax(0,1fr);gap:0}}
+
 /* 下半部分頁 */
 .sec-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;margin-top:4px}
 .sec-tabs button{flex:none;border:0;background:transparent;padding:10px 16px;font-size:14px;color:var(--muted);border-bottom:3px solid transparent;margin-bottom:-1px}

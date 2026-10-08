@@ -90,6 +90,7 @@
         <label><input type="checkbox" id="o-ma60" checked><span class="sw" style="background:var(--ma60)"></span>MA60</label>
         <label><input type="checkbox" id="o-boll"><span class="sw" style="background:var(--boll)"></span>布林 (20, 2)</label>
         <label title="■ 法 = 財報法說會　● 息 = 除權息　▲▼ = 當天新聞偏利多／利空（由標題判斷）"><input type="checkbox" id="o-evt" checked>事件標記</label>
+        <label title="近半年波段高低點與月線、季線"><input type="checkbox" id="o-lv" checked>支撐壓力</label>
         <label><input type="checkbox" id="o-vol" checked>成交量</label>
       </div>
       <div class="legend num" id="legend"></div>
@@ -122,6 +123,15 @@
       </section>
     </aside>
   </div>
+
+  <section class="card ta" aria-labelledby="taTitle">
+    <header class="fund-head">
+      <h2 id="taTitle">技術面解讀</h2>
+      <span class="src" id="taAsOf"></span>
+    </header>
+    <div class="ta-body" id="taBody">載入中…</div>
+    <p class="f-note">依日 K 線、均線、MACD、RSI、KD、布林通道與成交量自動整理，隨即時股價更新。支撐與壓力取自近半年的波段高低點（相近價位合併）與月線、季線，圖上以虛線標示。這是技術指標的描述與條件式觀察，不是買賣建議，也無法預測股價。</p>
+  </section>
 
   <nav class="sec-tabs" id="secTabs" role="tablist" aria-label="詳細資料">
     <button type="button" role="tab" data-p="company" aria-selected="true">公司與新聞</button>

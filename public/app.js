@@ -5,6 +5,7 @@ import { renderNews, resetNews } from './news.js';
 import { renderLongTerm } from './longterm.js';
 import { renderSummary } from './summary.js';
 import { renderProfile } from './profile.js';
+import { analyze } from './ta.js';
 
 // 綜合評語用到所有區塊的資料，任何一塊更新（含即時報價）都重算
 function refreshSummary() {
@@ -188,6 +189,39 @@ function drawDaily() {
   }
   fill(mainReg); fill(subReg);
   applyMarkers();
+  levelLines = []; // 新的 K 棒 series，舊的價格線已隨舊 series 移除
+  applyLevels();
+}
+
+/* ---------- 技術面解讀 ---------- */
+let ta = null, levelLines = [];
+function renderTA() {
+  const last = state.bars.at(-1)?.close;
+  ta = state.bars.length && state.ind ? analyze(state.bars, state.ind, (v) => fp(v, last)) : null;
+  if (!ta) {
+    $('#taBody').textContent = state.bars.length ? '歷史資料不足 80 個交易日，無法做技術面解讀。' : '載入中…';
+    $('#taAsOf').textContent = '';
+  } else {
+    $('#taBody').innerHTML = ta.sections.map((sec) => `<p class="${sec.key}"><span class="ta-k">${sec.title}</span><span>${esc(sec.text)}</span></p>`).join('');
+    const q = state.quotes.get(state.symbol);
+    $('#taAsOf').textContent = q?.date ? `依 ${q.date} ${q.time ?? ''} 價格` : `依 ${state.bars.at(-1).time} 收盤`;
+  }
+  applyLevels();
+}
+function applyLevels() {
+  if (!candle) return;
+  levelLines.forEach((l) => { try { candle.removePriceLine(l); } catch { /* series 已被移除 */ } });
+  levelLines = [];
+  if (!ta || !$('#o-lv').checked || state.view !== 'daily') return;
+  const p = palette();
+  const line = (lv, title, color) => levelLines.push(candle.createPriceLine({
+    price: lv.price, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: lv.kind === 'ma' ? `${title}（${lv.name}）` : title,
+  }));
+  // 均線已經畫在圖上，虛線只畫前波高低點；兩邊各取最近一道
+  const r = ta.levels.resistances.find((l) => l.kind === 'pivot');
+  const s = ta.levels.supports.find((l) => l.kind === 'pivot');
+  if (r) line(r, '壓力', p.down);
+  if (s) line(s, '支撐', p.up);
 }
 
 /* ---------- K 線事件標記：法說會、除權息、新聞 ---------- */
@@ -413,6 +447,7 @@ function backtest(current) {
 
 function renderSignals() {
   refreshSummary();
+  renderTA();
   const B = state.bars, I = state.ind;
   if (!I || B.length < WARMUP + HORIZON + 20) {
     $('#signals').innerHTML = `<li><span class="k">—</span><span class="v"><span class="d">${B.length ? `歷史資料不足 ${WARMUP + HORIZON + 20} 個交易日，無法計算指標與歷史統計` : '載入中…'}</span></span></li>`;
@@ -641,6 +676,7 @@ async function selectSymbol(sym) {
   const seq = ++state.loadSeq;
   state.symbol = sym;
   history.replaceState(null, '', '#' + sym);
+  ta = null; // 避免切換股票時短暫畫出上一檔的支撐壓力
   state.bars = []; state.ind = null; state.hist = null; state.intra = null; lastPrice = null;
   state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null; state.news = null; state.newsErr = null; state.longterm = null; state.longtermErr = null; state.profile = null; state.profileErr = null;
   clear(main, mainReg); clear(sub, subReg);
