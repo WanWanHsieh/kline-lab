@@ -148,3 +148,55 @@ dl.stats{margin:0;display:grid;grid-template-columns:1fr auto;gap:7px 12px;font-
 dl.stats dt{color:var(--muted);font-family:var(--f-body)}
 dl.stats dd{margin:0;text-align:right}
 footer{color:var(--muted);font-size:12px;max-width:90ch}
+
+/* fundamentals */
+.fund{padding:16px 18px;display:flex;flex-direction:column;gap:18px}
+.fund-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 16px}
+.fund-head h2{margin:0;font-size:17px}
+.fund-head .src{font-size:11px;color:var(--muted)}
+.fund-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:18px 28px}
+@media (max-width:960px){.fund-grid{grid-template-columns:minmax(0,1fr)}}
+.f-block{display:flex;flex-direction:column;gap:10px;min-width:0}
+.f-block h3{margin:0;font-size:13px;letter-spacing:.1em;color:var(--muted);font-weight:500}
+.f-sum{margin:0;font-size:14px;line-height:1.75;max-width:70ch}
+.f-sum b{font-weight:700}
+.f-note{margin:0;font-size:12px;color:var(--muted);max-width:90ch}
+.f-err{color:var(--muted)}
+
+.revbars{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-items:end;gap:3px;height:150px;padding-top:14px;border-bottom:1px solid var(--line);position:relative}
+.revbars .b{position:relative;height:var(--h);min-height:2px;border-radius:2px 2px 0 0;background:var(--muted);opacity:.45}
+.revbars .b.up{background:var(--up);opacity:.8}
+.revbars .b.down{background:var(--down);opacity:.8}
+.revbars .b.last{opacity:1;outline:2px solid var(--ink);outline-offset:1px}
+.revbars .b:hover{opacity:1}
+.revbars .b span{position:absolute;bottom:-18px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--muted);font-family:var(--f-mono);white-space:nowrap}
+.revlegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--muted);margin-top:16px}
+.revlegend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+
+.tscroll{overflow-x:auto}
+table.qt{border-collapse:collapse;font-size:12.5px;width:100%;min-width:520px}
+.qt th,.qt td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+.qt th{font-family:var(--f-body);font-weight:500;color:var(--muted);font-size:11.5px}
+.qt th:first-child,.qt td:first-child{text-align:left}
+.qt tr.latest td{font-weight:500;background:var(--soft)}
+
+ol.conf{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.conf li{display:grid;grid-template-columns:118px minmax(0,1fr) minmax(0,260px);gap:6px 18px;padding:12px 0;border-top:1px solid var(--line)}
+@media (max-width:860px){.conf li{grid-template-columns:minmax(0,1fr)}}
+.conf .when{display:flex;flex-direction:column;gap:3px}
+.conf .when b{font-family:var(--f-mono);font-size:13px}
+.conf .when small{color:var(--muted);font-size:11.5px}
+.tag{align-self:flex-start;font-size:11px;border-radius:4px;padding:0 6px;border:1px solid var(--line);color:var(--muted)}
+.tag.earn{border-color:var(--accent);color:var(--accent)}
+.tag.soon{border-color:var(--warn);color:var(--warn)}
+.conf .what{display:flex;flex-direction:column;gap:4px;min-width:0}
+.conf .what p{margin:0;font-size:13px;overflow-wrap:anywhere}
+.conf .what .place{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.conf .links{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px}
+.conf .links a{color:var(--accent)}
+.react{display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:2px 10px;font-size:12px;align-content:start}
+.react span{text-align:right}
+.react .h{color:var(--muted);font-size:11px}
+.react .rl{text-align:left;color:var(--muted)}
+.react.na{display:block;color:var(--muted)}
+.more{align-self:flex-start;margin-top:8px}

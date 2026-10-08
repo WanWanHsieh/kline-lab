@@ -107,6 +107,32 @@
     </aside>
   </div>
 
+  <section class="card fund" aria-labelledby="fundTitle">
+    <header class="fund-head">
+      <h2 id="fundTitle">基本面與法說會</h2>
+      <span class="src" id="fundSrc"></span>
+    </header>
+    <div class="fund-grid">
+      <section class="f-block" aria-labelledby="revTitle">
+        <h3 id="revTitle">月營收</h3>
+        <p class="f-sum" id="revSum">載入中…</p>
+        <div class="revbars" id="revBars" role="img" aria-label="近 24 個月營收長條圖"></div>
+      </section>
+      <section class="f-block" aria-labelledby="qTitle">
+        <h3 id="qTitle">季度財報</h3>
+        <p class="f-sum" id="qSum">載入中…</p>
+        <div class="tscroll"><table class="qt num" id="qTable"></table></div>
+      </section>
+    </div>
+    <section class="f-block" aria-labelledby="confTitle">
+      <h3 id="confTitle">法說會與股價反應</h3>
+      <p class="f-sum" id="confSum">載入中…</p>
+      <p class="f-note">股價反應以法說會前最後一個收盤價為基準：盤後（13:30 以後）召開以當天收盤為基準，盤前或盤中召開以前一交易日收盤為基準。「相對大盤」為同期間扣除加權指數漲跌後的差額。</p>
+      <ol class="conf" id="confList"></ol>
+      <button class="btn more" id="confMore" type="button" hidden>顯示全部</button>
+    </section>
+  </section>
+
   <footer>
     報價來源：台股為臺灣證券交易所「基本市況報導」，其他市場與歷史 K 線為 Yahoo Finance；盤中每 5 秒更新，資料可能有數秒至數分鐘延遲。
     技術指標皆由歷史價格計算，僅供學習與研究，不構成任何投資建議。

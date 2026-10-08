@@ -1,4 +1,5 @@
 import { compute, crossed, mergeLive } from './indicators.js';
+import { renderFundamentals, resetFundamentals } from './fundamentals.js';
 
 const $ = (s) => document.querySelector(s);
 const LC = window.LightweightCharts;
@@ -15,6 +16,9 @@ const state = {
   ind: null,         // 技術指標
   idx: new Map(),    // 日期 -> bars 索引
   intra: null,       // /api/intraday 回應
+  fund: null,        // /api/fundamentals 回應
+  fundErr: null,
+  twiiBars: null,    // 加權指數日 K，用來算法說會後相對大盤
   view: 'daily',
   sub: 'macd',
   rangeN: 126,
@@ -427,15 +431,45 @@ async function loadIntraday() {
   }
 }
 
+function renderFund() {
+  renderFundamentals({
+    fund: state.fund,
+    error: state.fundErr,
+    bars: state.bars,
+    indexBars: isTwSym(state.symbol) ? state.twiiBars : null,
+    quote: state.quotes.get(state.symbol),
+  });
+}
+
+async function loadFundamentals(sym, seq) {
+  try {
+    const [f] = await Promise.all([
+      api(`/api/fundamentals?symbol=${encodeURIComponent(sym)}`),
+      isTwSym(sym) && !state.twiiBars
+        ? api('/api/history?symbol=%5ETWII').then((h) => { state.twiiBars = h.bars; }).catch(() => {})
+        : null,
+    ]);
+    if (seq !== state.loadSeq) return;
+    state.fund = f;
+  } catch (e) {
+    if (seq !== state.loadSeq) return;
+    state.fundErr = e.message;
+  }
+  renderFund();
+}
+
 async function selectSymbol(sym) {
   sym = sym.toUpperCase();
   const seq = ++state.loadSeq;
   state.symbol = sym;
   history.replaceState(null, '', '#' + sym);
   state.bars = []; state.ind = null; state.hist = null; state.intra = null; lastPrice = null;
+  state.fund = null; state.fundErr = null;
   clear(main, mainReg); clear(sub, subReg);
   showChartMsg('載入中…');
   renderTickers(); renderQuote(); renderLegend(null); renderSignals(); $('#stats').innerHTML = '';
+  resetFundamentals(); renderFund();
+  loadFundamentals(sym, seq);
 
   const enc = encodeURIComponent(sym);
   const [hr, qr] = await Promise.allSettled([api(`/api/history?symbol=${enc}`), api(`/api/quote?symbols=${enc}`)]);
@@ -463,6 +497,7 @@ async function selectSymbol(sym) {
     await loadIntraday();
   }
   renderSignals(); renderStats();
+  if (state.fund) renderFund(); // 基本面比 K 線先回來時，補算法說會股價反應
   poll();
 }
 
