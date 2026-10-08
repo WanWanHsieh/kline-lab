@@ -1,0 +1,622 @@
+import { compute, crossed, mergeLive } from './indicators.js';
+
+const $ = (s) => document.querySelector(s);
+const LC = window.LightweightCharts;
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 無痕模式等情況 */ } },
+};
+
+const state = {
+  symbol: null,
+  hist: null,        // /api/history 回應
+  bars: [],          // 日 K（含盤中即時併入的今日 K 棒）
+  ind: null,         // 技術指標
+  idx: new Map(),    // 日期 -> bars 索引
+  intra: null,       // /api/intraday 回應
+  view: 'daily',
+  sub: 'macd',
+  rangeN: 126,
+  watch: store.get('kl-watch', ['2330', '2317', '2454', '0050', '2603']),
+  quotes: new Map(),
+  swap: store.get('kl-swap', false),
+  theme: store.get('kl-theme', 'system'),
+  err: null,
+  lastOk: null,
+  loadSeq: 0,
+};
+
+async function api(path) {
+  const r = await fetch(path);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `伺服器回應 ${r.status}`);
+  return j;
+}
+
+/* ---------- 格式 ---------- */
+const isTwSym = (s) => /^\d{4,6}[A-Z]?$/.test(s || '');
+const fin = Number.isFinite;
+function dp(p, tw) { if (!tw) return 2; return p < 50 ? 2 : p < 500 ? 1 : 0; }
+function fp(p, ref, tw = isTwSym(state.symbol)) {
+  if (!fin(p)) return '—';
+  const d = dp(fin(ref) ? ref : p, tw);
+  return p.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+const f2 = (x) => (fin(x) ? x.toFixed(2) : '—');
+const pct = (x) => (fin(x) ? (x > 0 ? '+' : '') + (x * 100).toFixed(2) + '%' : '—');
+const fv = (x) => (fin(x) ? Math.round(x).toLocaleString('zh-TW') : '—');
+const tone = (x) => (x > 0 ? 'up' : x < 0 ? 'down' : 'flat');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const arrow = (x) => (x > 0 ? '▲' : x < 0 ? '▼' : '');
+
+/* ---------- 主題與配色 ---------- */
+const tok = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function applyTheme() {
+  const r = document.documentElement;
+  if (state.theme === 'system') r.removeAttribute('data-theme');
+  else r.setAttribute('data-theme', state.theme);
+  $('#themeBtn').textContent = { system: '自動', light: '淺色', dark: '深色' }[state.theme];
+}
+function applySwap() {
+  const r = document.documentElement;
+  r.style.removeProperty('--up');
+  r.style.removeProperty('--down');
+  if (state.swap) {
+    const u = tok('--up'), d = tok('--down');
+    r.style.setProperty('--up', d);
+    r.style.setProperty('--down', u);
+  }
+  $('#colorMode').textContent = state.swap ? '綠漲紅跌' : '紅漲綠跌';
+}
+function palette() {
+  const t = {};
+  ['panel', 'ink', 'muted', 'line', 'up', 'down', 'warn', 'ma5', 'ma20', 'ma60', 'boll', 'accent'].forEach((k) => { t[k] = tok('--' + k); });
+  return t;
+}
+
+/* ---------- 圖表 ---------- */
+function baseOpts() {
+  const p = palette();
+  return {
+    autoSize: true,
+    layout: { background: { type: 'solid', color: p.panel }, textColor: p.muted, fontFamily: 'IBM Plex Mono, ui-monospace, monospace', fontSize: 11 },
+    grid: { vertLines: { color: p.line }, horzLines: { color: p.line } },
+    rightPriceScale: { borderColor: p.line, minimumWidth: 72 },
+    timeScale: { borderColor: p.line, rightOffset: 3, timeVisible: state.view === 'intraday', secondsVisible: false },
+    crosshair: { mode: LC.CrosshairMode.Normal },
+    localization: { locale: 'zh-TW', dateFormat: 'yyyy-MM-dd' },
+  };
+}
+const main = LC.createChart($('#main'), baseOpts());
+const sub = LC.createChart($('#sub'), baseOpts());
+let mainReg = [], subReg = [];
+let syncing = false;
+function link(a, b) {
+  a.timeScale().subscribeVisibleLogicalRangeChange((r) => {
+    if (syncing || !r || state.view !== 'daily') return;
+    syncing = true; b.timeScale().setVisibleLogicalRange(r); syncing = false;
+  });
+}
+link(main, sub); link(sub, main);
+
+// 每條 series 帶一個 at(i)，整批 setData 與盤中只更新最後一點都用同一個函式產生資料
+function add(chart, reg, kind, opts, at) {
+  const s = chart[`add${kind}Series`](opts);
+  reg.push({ s, at });
+  return s;
+}
+function clear(chart, reg) { reg.forEach((r) => chart.removeSeries(r.s)); reg.length = 0; }
+function fill(reg) { const n = state.bars.length; reg.forEach((r) => r.at && r.s.setData(Array.from({ length: n }, (_, i) => r.at(i)))); }
+function updateLast(reg) { const n = state.bars.length; reg.forEach((r) => r.at && r.s.update(r.at(n - 1))); }
+const pt = (v, i) => (fin(v) ? { time: state.bars[i].time, value: v } : { time: state.bars[i].time });
+
+function priceFormat() {
+  const last = state.bars.at(-1)?.close ?? 1;
+  const tw = isTwSym(state.symbol);
+  return { type: 'price', precision: dp(last, tw), minMove: 10 ** -dp(last, tw) };
+}
+
+function drawDaily() {
+  clear(main, mainReg); clear(sub, subReg);
+  main.applyOptions(baseOpts()); sub.applyOptions(baseOpts());
+  if (!state.bars.length) return;
+  const p = palette(), pf = priceFormat(), B = () => state.bars, I = () => state.ind;
+  const quiet = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
+  const vol = $('#o-vol').checked;
+
+  if (vol) {
+    add(main, mainReg, 'Histogram', { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false }, (i) => {
+      const b = B()[i], prev = i ? B()[i - 1].close : b.open;
+      return { time: b.time, value: b.volume, color: (b.close >= prev ? p.up : p.down) + '55' };
+    });
+    main.priceScale('vol').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+  }
+  main.priceScale('right').applyOptions({ scaleMargins: { top: 0.06, bottom: vol ? 0.22 : 0.06 } });
+  if ($('#o-boll').checked) {
+    ['up', 'mid', 'dn'].forEach((k) => add(main, mainReg, 'Line', { ...quiet, color: p.boll, lineWidth: 1, lineStyle: k === 'mid' ? 2 : 0, priceFormat: pf }, (i) => pt(I().bb[k][i], i)));
+  }
+  add(main, mainReg, 'Candlestick', {
+    upColor: p.up, downColor: p.down, borderUpColor: p.up, borderDownColor: p.down, wickUpColor: p.up, wickDownColor: p.down, priceFormat: pf,
+  }, (i) => { const b = B()[i]; return { time: b.time, open: b.open, high: b.high, low: b.low, close: b.close }; });
+  ['ma5', 'ma20', 'ma60'].forEach((k) => {
+    if ($('#o-' + k).checked) add(main, mainReg, 'Line', { ...quiet, color: p[k], lineWidth: 1.5, priceFormat: pf }, (i) => pt(I()[k][i], i));
+  });
+
+  const fixed = () => ({ priceRange: { minValue: 0, maxValue: 100 } });
+  if (state.sub === 'macd') {
+    add(sub, subReg, 'Histogram', { ...quiet, priceFormat: { type: 'price', precision: 2, minMove: 0.01 } }, (i) => {
+      const v = I().macd.hist[i];
+      return fin(v) ? { time: B()[i].time, value: v, color: v >= 0 ? p.up : p.down } : { time: B()[i].time };
+    });
+    add(sub, subReg, 'Line', { ...quiet, color: p.ma5, lineWidth: 1.5 }, (i) => pt(I().macd.dif[i], i));
+    add(sub, subReg, 'Line', { ...quiet, color: p.ma20, lineWidth: 1.5 }, (i) => pt(I().macd.dea[i], i));
+  } else if (state.sub === 'rsi') {
+    const s = add(sub, subReg, 'Line', { ...quiet, color: p.ma60, lineWidth: 1.5, autoscaleInfoProvider: fixed }, (i) => pt(I().rsi[i], i));
+    [70, 30].forEach((v) => s.createPriceLine({ price: v, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true }));
+  } else {
+    const s = add(sub, subReg, 'Line', { ...quiet, color: p.ma5, lineWidth: 1.5, autoscaleInfoProvider: fixed }, (i) => pt(I().kd.K[i], i));
+    add(sub, subReg, 'Line', { ...quiet, color: p.ma20, lineWidth: 1.5 }, (i) => pt(I().kd.D[i], i));
+    [80, 20].forEach((v) => s.createPriceLine({ price: v, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true }));
+  }
+  fill(mainReg); fill(subReg);
+}
+
+function setRange() {
+  if (state.view !== 'daily' || !state.bars.length) return;
+  const n = state.bars.length, k = state.rangeN && state.rangeN < n ? state.rangeN : n;
+  const r = { from: n - k - 0.5, to: n - 1 + 3 };
+  syncing = true;
+  main.timeScale().setVisibleLogicalRange(r);
+  sub.timeScale().setVisibleLogicalRange(r);
+  syncing = false;
+}
+function keepRange(fn) {
+  const r = main.timeScale().getVisibleLogicalRange();
+  fn();
+  if (r && state.view === 'daily') {
+    syncing = true; main.timeScale().setVisibleLogicalRange(r); sub.timeScale().setVisibleLogicalRange(r); syncing = false;
+  }
+}
+
+function drawIntraday() {
+  clear(main, mainReg); clear(sub, subReg);
+  main.applyOptions(baseOpts());
+  const it = state.intra;
+  if (!it) return;
+  if (!it.points.length) { showChartMsg('今日尚未有成交資料'); return; }
+  hideChartMsg();
+  const p = palette();
+  const last = it.points.at(-1).price, prev = it.prevClose ?? it.points[0].price;
+  const col = last >= prev ? p.up : p.down;
+  const tw = isTwSym(state.symbol);
+  const pf = { type: 'price', precision: dp(last, tw), minMove: 10 ** -dp(last, tw) };
+
+  if ($('#o-vol').checked) {
+    const v = add(main, mainReg, 'Histogram', { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false, color: p.muted + '66' }, null);
+    main.priceScale('vol').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+    v.setData(it.points.map((x) => ({ time: x.time, value: x.volume })));
+  }
+  main.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom: $('#o-vol').checked ? 0.22 : 0.08 } });
+  const s = add(main, mainReg, 'Area', {
+    lineColor: col, topColor: col + '44', bottomColor: col + '05', lineWidth: 2, priceFormat: pf,
+  }, null);
+  const data = it.points.map((x) => ({ time: x.time, value: x.price }));
+  // 補空白點到收盤時間，讓 X 軸呈現完整交易時段
+  if (it.session) {
+    for (let t = Math.floor(it.points.at(-1).time / 60) * 60 + 60; t <= it.session.end; t += 60) data.push({ time: t });
+  }
+  s.setData(data);
+  if (fin(prev)) s.createPriceLine({ price: prev, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: '昨收' });
+  main.timeScale().fitContent();
+}
+
+function redraw() {
+  applySwap();
+  if (state.view === 'daily') keepRange(drawDaily); else drawIntraday();
+  renderLegend(null);
+  renderTickers();
+  renderQuote();
+  renderSignals();
+}
+
+/* ---------- 圖例 ---------- */
+function renderLegend(i) {
+  if (state.view === 'intraday') return renderIntraLegend(null);
+  const B = state.bars, I = state.ind;
+  if (!B.length) { $('#legend').innerHTML = ''; $('#sublegend').innerHTML = ''; return; }
+  if (i == null || i < 0) i = B.length - 1;
+  const b = B[i], prev = i ? B[i - 1].close : b.open, ch = b.close - prev, ref = b.close, t = tone(ch);
+  const unit = state.hist?.volumeUnit ?? '';
+  let h = `<span>${b.time}</span><span>開 <b>${fp(b.open, ref)}</b></span><span>高 <b>${fp(b.high, ref)}</b></span><span>低 <b>${fp(b.low, ref)}</b></span><span>收 <b class="${t}">${fp(b.close, ref)}</b></span><span class="${t}">${pct(ch / prev)}</span><span>量 <b>${fv(b.volume)}</b> ${unit}</span>`;
+  [['ma5', 'MA5'], ['ma20', 'MA20'], ['ma60', 'MA60']].forEach(([k, lab]) => {
+    if ($('#o-' + k).checked) h += `<span style="color:var(--${k})">${lab} ${fp(I[k][i], ref)}</span>`;
+  });
+  $('#legend').innerHTML = h;
+  let s;
+  if (state.sub === 'macd') s = `<span style="color:var(--ma5)">DIF ${f2(I.macd.dif[i])}</span><span style="color:var(--ma20)">DEA ${f2(I.macd.dea[i])}</span><span class="${tone(I.macd.hist[i])}">OSC ${f2(I.macd.hist[i])}</span>`;
+  else if (state.sub === 'rsi') s = `<span style="color:var(--ma60)">RSI(14) ${f2(I.rsi[i])}</span>`;
+  else s = `<span style="color:var(--ma5)">K(9) ${f2(I.kd.K[i])}</span><span style="color:var(--ma20)">D(9) ${f2(I.kd.D[i])}</span>`;
+  $('#sublegend').innerHTML = s;
+}
+function renderIntraLegend(time) {
+  const it = state.intra;
+  if (!it || !it.points.length) { $('#legend').innerHTML = ''; return; }
+  let x = it.points.at(-1);
+  if (time != null) x = it.points.find((p) => p.time === time) || x;
+  const hhmm = new Date(x.time * 1000).toISOString().slice(11, 16);
+  const ch = fin(it.prevClose) ? x.price - it.prevClose : NaN;
+  $('#legend').innerHTML = `<span>${hhmm}</span><span>價 <b class="${tone(ch)}">${fp(x.price)}</b></span><span class="${tone(ch)}">${pct(ch / it.prevClose)}</span><span>量 <b>${fv(x.volume)}</b> ${it.volumeUnit}</span><span>昨收 ${fp(it.prevClose)}</span>`;
+}
+function onMove(param) {
+  if (state.view === 'intraday') return renderIntraLegend(param?.time ?? null);
+  renderLegend(param?.time ? state.idx.get(param.time) : null);
+}
+main.subscribeCrosshairMove(onMove);
+sub.subscribeCrosshairMove(onMove);
+
+function showChartMsg(t) { $('#chartMsg').textContent = t; $('#chartMsg').hidden = false; }
+function hideChartMsg() { $('#chartMsg').hidden = true; }
+
+/* ---------- 訊號與統計 ---------- */
+const agoTxt = (a) => (a === 0 ? '今日' : `${a} 個交易日前`);
+function renderSignals() {
+  const B = state.bars, I = state.ind;
+  if (!I || B.length < 30) {
+    $('#signals').innerHTML = `<li><span class="k">—</span><span class="v"><span class="d">${B.length ? '歷史資料不足 30 個交易日，無法計算指標' : '載入中…'}</span></span></li>`;
+    $('#meterI').style.left = '50%';
+    return;
+  }
+  const n = B.length - 1, c = I.c[n], ref = c, out = [];
+  let score = 0;
+  const m5 = I.ma5[n], m20 = I.ma20[n], m60 = I.ma60[n];
+  const pos20 = c > m20 ? '站上' : '跌破';
+  if (m5 > m20 && m20 > m60) { out.push(['均線', 'up', '多頭排列', `MA5 > MA20 > MA60，收盤${pos20}月線 ${fp(m20, ref)}`]); score += 2; }
+  else if (m5 < m20 && m20 < m60) { out.push(['均線', 'down', '空頭排列', `MA5 < MA20 < MA60，收盤${pos20}月線 ${fp(m20, ref)}`]); score -= 2; }
+  else if (fin(m20)) { out.push(['均線', 'flat', '均線糾結', `方向未明，收盤${pos20}月線 ${fp(m20, ref)}`]); score += c > m20 ? 0.5 : -0.5; }
+
+  const cx = crossed(I.macd.dif, I.macd.dea), h = I.macd.hist[n];
+  if (cx) { const g = cx.dir === 'golden'; out.push(['MACD', g ? 'up' : 'down', g ? '黃金交叉' : '死亡交叉', `${agoTxt(cx.ago)} DIF ${g ? '上穿' : '下穿'} DEA，柱狀體 ${f2(h)}`]); score += g ? 1.5 : -1.5; }
+  else if (fin(h)) { out.push(['MACD', h >= 0 ? 'up' : 'down', h >= 0 ? 'DIF 在 DEA 之上' : 'DIF 在 DEA 之下', `柱狀體 ${f2(h)}，較前日${Math.abs(h) > Math.abs(I.macd.hist[n - 1]) ? '擴大' : '收斂'}`]); score += h >= 0 ? 0.75 : -0.75; }
+
+  const r = I.rsi[n];
+  if (r >= 70) { out.push(['RSI', 'warn', '超買區', `RSI(14) = ${f2(r)}，短線漲多，留意拉回`]); score += 0.5; }
+  else if (r <= 30) { out.push(['RSI', 'warn', '超賣區', `RSI(14) = ${f2(r)}，短線跌深，留意反彈`]); score -= 0.5; }
+  else if (fin(r)) { out.push(['RSI', r >= 50 ? 'up' : 'down', r >= 50 ? '偏強' : '偏弱', `RSI(14) = ${f2(r)}，介於 30–70`]); score += r >= 50 ? 0.5 : -0.5; }
+
+  const K = I.kd.K[n], D = I.kd.D[n], kx = crossed(I.kd.K, I.kd.D, 3);
+  const zone = K >= 80 ? '高檔' : K <= 20 ? '低檔' : '';
+  if (kx) { const g = kx.dir === 'golden'; out.push(['KD', g ? 'up' : 'down', `${zone}${g ? '黃金交叉' : '死亡交叉'}`, `${agoTxt(kx.ago)}，K ${f2(K)} / D ${f2(D)}`]); score += g ? 1 : -1; }
+  else if (fin(K)) { out.push(['KD', zone ? 'warn' : K > D ? 'up' : 'down', `${zone || '中段'} ${K > D ? 'K > D' : 'K < D'}`, `K ${f2(K)} / D ${f2(D)}${K >= 80 ? '，留意高檔鈍化' : K <= 20 ? '，低檔區' : ''}`]); score += K > D ? 0.5 : -0.5; }
+
+  const up = I.bb.up[n], dn = I.bb.dn[n], mid = I.bb.mid[n], pos = (c - dn) / (up - dn), bw = ((up - dn) / mid * 100).toFixed(1) + '%';
+  if (c > up) { out.push(['布林', 'warn', '突破上軌', `收盤高於上軌 ${fp(up, ref)}，通道寬 ${bw}`]); score += 0.5; }
+  else if (c < dn) { out.push(['布林', 'warn', '跌破下軌', `收盤低於下軌 ${fp(dn, ref)}，通道寬 ${bw}`]); score -= 0.5; }
+  else if (fin(pos)) out.push(['布林', pos >= 0.5 ? 'up' : 'down', `通道 ${Math.round(pos * 100)}% 位置`, `上軌 ${fp(up, ref)}／下軌 ${fp(dn, ref)}，通道寬 ${bw}`]);
+
+  const vr = I.v[n] / I.vma20[n], chg = c - I.c[n - 1];
+  if (fin(vr) && I.vma20[n] > 0) {
+    const live = state.quotes.get(state.symbol)?.marketState === 'open' ? '（盤中累計）' : '';
+    if (vr >= 1.5) out.push(['量能', chg >= 0 ? 'up' : 'down', chg >= 0 ? '價漲量增' : '價跌量增', `成交量為 20 日均量的 ${vr.toFixed(1)} 倍${live}`]);
+    else if (vr <= 0.6) out.push(['量能', 'flat', '量縮', `成交量為 20 日均量的 ${vr.toFixed(1)} 倍${live}`]);
+    else out.push(['量能', 'flat', '量能持平', `成交量為 20 日均量的 ${vr.toFixed(1)} 倍${live}`]);
+  }
+
+  $('#signals').innerHTML = out.map(([k, t, lab, d]) => `<li><span class="k">${k}</span><span class="v"><span class="pill ${t}">${lab}</span><span class="d num">${d}</span></span></li>`).join('');
+  const s = Math.max(-5, Math.min(5, score));
+  $('#meterI').style.left = ((s + 5) / 10 * 100) + '%';
+  $('#meterI').title = `綜合分數 ${s.toFixed(1)}（-5 偏空 ~ +5 偏多）`;
+}
+
+function renderStats() {
+  const B = state.bars, n = B.length;
+  if (n < 3) { $('#stats').innerHTML = ''; return; }
+  const k = state.rangeN && state.rangeN < n ? state.rangeN : n;
+  const seg = B.slice(n - k), c = seg.map((x) => x.close), ref = c.at(-1);
+  const lr = [];
+  for (let i = 1; i < c.length; i++) lr.push(Math.log(c[i] / c[i - 1]));
+  const mean = lr.reduce((a, x) => a + x, 0) / lr.length;
+  const sd = Math.sqrt(lr.reduce((a, x) => a + (x - mean) ** 2, 0) / Math.max(1, lr.length - 1));
+  let peak = -Infinity, mdd = 0;
+  c.forEach((x) => { peak = Math.max(peak, x); mdd = Math.min(mdd, x / peak - 1); });
+  const hi = Math.max(...seg.map((x) => x.high)), lo = Math.min(...seg.map((x) => x.low));
+  const ret = ref / c[0] - 1;
+  const rows = [
+    ['區間', `${seg[0].time} – ${seg.at(-1).time}`],
+    ['交易日數', `${seg.length} 天`],
+    ['區間報酬', `<span class="${tone(ret)}">${pct(ret)}</span>`],
+    ['區間最高／最低', `${fp(hi, ref)}／${fp(lo, ref)}`],
+    ['距區間高點', pct(ref / hi - 1)],
+    ['年化波動率', (sd * Math.sqrt(252) * 100).toFixed(1) + '%'],
+    ['最大回撤', `<span class="down">${pct(mdd)}</span>`],
+    ['上漲天數比例', (lr.filter((x) => x > 0).length / lr.length * 100).toFixed(0) + '%'],
+    ['20 日均量', `${fv(state.ind.vma20[n - 1])} ${state.hist?.volumeUnit ?? ''}`],
+  ];
+  $('#stats').innerHTML = rows.map(([a, v]) => `<dt>${a}</dt><dd>${v}</dd>`).join('');
+}
+
+/* ---------- 報價區 ---------- */
+let lastPrice = null;
+function renderQuote() {
+  const q = state.quotes.get(state.symbol);
+  const starred = state.watch.includes(state.symbol);
+  $('#starBtn').setAttribute('aria-pressed', starred);
+  $('#starBtn').textContent = starred ? '★ 已加入自選' : '☆ 加入自選';
+  if (!q) {
+    $('#qName').textContent = state.symbol || '—';
+    $('#qMeta').textContent = '讀取報價中…';
+    $('#qLast').textContent = '—'; $('#qChg').textContent = ''; $('#qGrid').innerHTML = ''; $('#book').hidden = true;
+    return;
+  }
+  const t = tone(q.change), tw = q.market === 'TW';
+  document.title = `${q.name} ${fp(q.price, q.price, tw)} ${pct(q.changePct)}｜K線研究室`;
+  $('#qName').textContent = `${q.name}`;
+  $('#qMeta').textContent = [q.code || q.symbol, q.exchange, q.currency, q.date && `${q.date} ${q.time ?? ''} 更新`, `來源 ${q.source === 'TWSE' ? '證交所' : 'Yahoo'}`].filter(Boolean).join('・');
+  const el = $('#qLast');
+  el.textContent = fp(q.price, q.price, tw);
+  el.className = `last num ${t}`;
+  if (lastPrice?.symbol === q.symbol && lastPrice.price !== q.price) {
+    el.classList.add(q.price > lastPrice.price ? 'tick-up' : 'tick-down');
+    setTimeout(() => el.classList.remove('tick-up', 'tick-down'), 700);
+  }
+  lastPrice = { symbol: q.symbol, price: q.price };
+  $('#qChg').textContent = `${arrow(q.change)} ${fp(Math.abs(q.change), q.price, tw)}  ${pct(q.changePct)}`;
+  $('#qChg').className = `chg num ${t}`;
+
+  const rel = (v) => (fin(v) && fin(q.prevClose) ? tone(v - q.prevClose) : '');
+  const rows = [
+    ['開盤', fp(q.open, q.price, tw), rel(q.open)],
+    ['最高', fp(q.high, q.price, tw), rel(q.high)],
+    ['最低', fp(q.low, q.price, tw), rel(q.low)],
+    ['昨收', fp(q.prevClose, q.price, tw), ''],
+    ['成交量', `${fv(q.volume)} ${q.volumeUnit ?? ''}`, ''],
+    ['振幅', fin(q.high) && fin(q.low) && q.prevClose ? ((q.high - q.low) / q.prevClose * 100).toFixed(2) + '%' : '—', ''],
+  ];
+  if (fin(q.limitUp)) rows.push(['漲停', fp(q.limitUp, q.price, tw), 'up'], ['跌停', fp(q.limitDown, q.price, tw), 'down']);
+  $('#qGrid').innerHTML = rows.map(([a, v, c]) => `<div><dt>${a}</dt><dd class="${c}">${v}</dd></div>`).join('');
+
+  const hasBook = q.bids?.length || q.asks?.length;
+  $('#book').hidden = !hasBook;
+  if (hasBook) {
+    const max = Math.max(1, ...q.bids.map((x) => x.volume || 0), ...q.asks.map((x) => x.volume || 0));
+    let h = '';
+    for (let i = 0; i < 5; i++) {
+      const b = q.bids[i], a = q.asks[i];
+      h += `<tr><td class="bv" style="--w:${b ? (b.volume / max * 100).toFixed(0) : 0}%"><span>${b ? fv(b.volume) : ''}</span></td><td class="bp">${b ? fp(b.price, q.price, tw) : ''}</td><td class="ap">${a ? fp(a.price, q.price, tw) : ''}</td><td class="av" style="--w:${a ? (a.volume / max * 100).toFixed(0) : 0}%"><span>${a ? fv(a.volume) : ''}</span></td></tr>`;
+    }
+    $('#bookBody').innerHTML = h;
+  }
+}
+
+function renderTickers() {
+  $('#tickers').innerHTML = state.watch.map((s) => {
+    const q = state.quotes.get(s), tw = isTwSym(s);
+    const price = q ? `<span>${fp(q.price, q.price, tw)}</span> <span class="${tone(q.change)}">${pct(q.changePct)}</span>` : '<span class="flat">—</span>';
+    return `<button class="tk" type="button" data-s="${esc(s)}" aria-pressed="${s === state.symbol}"><span class="c">${esc(s)}</span><span class="n">${esc(q?.name ?? s)}</span><span class="p num">${price}</span><span class="x" role="button" aria-label="從自選移除 ${esc(s)}" data-rm="${esc(s)}">×</span></button>`;
+  }).join('') || '<span class="flat" style="font-size:13px">還沒有自選股，搜尋後按「加入自選」。</span>';
+}
+
+function renderIndices(list) {
+  $('#indices').innerHTML = list.map((q) => `<span class="idx"><span class="n">${esc(q.name)}</span><b class="num">${q.price?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) ?? '—'}</b><span class="num ${tone(q.change)}">${arrow(q.change)} ${f2(Math.abs(q.change))} (${pct(q.changePct)})</span></span>`).join('');
+}
+
+function renderStatus() {
+  const el = $('#status');
+  const q = state.quotes.get(state.symbol);
+  const time = state.lastOk ? state.lastOk.toLocaleTimeString('zh-TW', { hour12: false }) : '';
+  el.className = 'status';
+  let label;
+  if (state.err) { el.classList.add('err'); label = `連線中斷，重試中（${state.err}）`; }
+  else if (q?.marketState === 'open') { el.classList.add('open'); label = `盤中即時・${time}`; }
+  else if (q?.marketState === 'pre') label = `盤前・${time}`;
+  else label = `已收盤・${time}`;
+  el.querySelector('span').textContent = label;
+}
+
+/* ---------- 資料載入 ---------- */
+function rebuildIdx() { state.idx.clear(); state.bars.forEach((b, i) => state.idx.set(b.time, i)); }
+
+async function loadIntraday() {
+  try {
+    const it = await api(`/api/intraday?symbol=${encodeURIComponent(state.symbol)}`);
+    if (it.symbol !== state.symbol) return;
+    state.intra = it;
+    if (state.view === 'intraday') { drawIntraday(); renderIntraLegend(null); }
+  } catch (e) {
+    if (state.view === 'intraday') showChartMsg(e.message);
+  }
+}
+
+async function selectSymbol(sym) {
+  sym = sym.toUpperCase();
+  const seq = ++state.loadSeq;
+  state.symbol = sym;
+  history.replaceState(null, '', '#' + sym);
+  state.bars = []; state.ind = null; state.hist = null; state.intra = null; lastPrice = null;
+  clear(main, mainReg); clear(sub, subReg);
+  showChartMsg('載入中…');
+  renderTickers(); renderQuote(); renderLegend(null); renderSignals(); $('#stats').innerHTML = '';
+
+  const enc = encodeURIComponent(sym);
+  const [hr, qr] = await Promise.allSettled([api(`/api/history?symbol=${enc}`), api(`/api/quote?symbols=${enc}`)]);
+  if (seq !== state.loadSeq) return;
+
+  const q = qr.status === 'fulfilled' ? qr.value.quotes[0] : null;
+  if (q && !q.error) state.quotes.set(sym, q);
+  renderQuote(); renderTickers();
+
+  if (hr.status === 'rejected') {
+    showChartMsg(q?.error || hr.reason.message);
+    $('#signals').innerHTML = '';
+    poll();
+    return;
+  }
+  state.hist = hr.value;
+  state.bars = hr.value.bars.slice();
+  if (q && !q.error) mergeLive(state.bars, q);
+  state.ind = compute(state.bars);
+  rebuildIdx();
+  if (state.view === 'daily') {
+    if (state.bars.length) hideChartMsg(); else showChartMsg('沒有歷史資料');
+    drawDaily(); setRange(); renderLegend(null);
+  } else {
+    await loadIntraday();
+  }
+  renderSignals(); renderStats();
+  poll();
+}
+
+// 盤中收到新報價：只更新最後一根 K 棒與相關指標，不重畫整張圖
+function applyLiveQuote() {
+  const q = state.quotes.get(state.symbol);
+  if (!q || !state.bars.length) return;
+  const before = state.bars.length;
+  const prevLast = JSON.stringify(state.bars.at(-1));
+  if (!mergeLive(state.bars, q)) return;
+  if (state.bars.length === before && JSON.stringify(state.bars.at(-1)) === prevLast) return;
+  state.ind = compute(state.bars);
+  if (state.bars.length !== before) rebuildIdx();
+  if (state.view === 'daily') {
+    updateLast(mainReg); updateLast(subReg);
+    renderLegend(null);
+  }
+  renderSignals(); renderStats();
+}
+
+let timer = null;
+async function poll() {
+  clearTimeout(timer);
+  if (document.hidden || !state.symbol) return;
+  const syms = [...new Set([state.symbol, ...state.watch])];
+  try {
+    const [qr, ir] = await Promise.all([
+      api(`/api/quote?symbols=${encodeURIComponent(syms.join(','))}`),
+      api('/api/indices').catch(() => null),
+    ]);
+    qr.quotes.forEach((q) => { if (q && !q.error) state.quotes.set(q.symbol, q); });
+    if (ir) renderIndices(ir.indices);
+    state.err = null;
+    state.lastOk = new Date();
+    renderQuote(); renderTickers(); applyLiveQuote();
+    if (state.view === 'intraday' && state.quotes.get(state.symbol)?.marketState === 'open') loadIntraday();
+  } catch (e) {
+    state.err = e.message;
+  }
+  renderStatus();
+  const open = syms.some((s) => state.quotes.get(s)?.marketState === 'open');
+  timer = setTimeout(poll, state.err ? 10000 : open ? 5000 : 60000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+
+/* ---------- 搜尋 ---------- */
+const input = $('#searchInput'), list = $('#searchList');
+let results = [], active = -1, searchSeq = 0, debounce;
+function renderResults(msg) {
+  list.hidden = false;
+  input.setAttribute('aria-expanded', 'true');
+  if (msg) { list.innerHTML = `<li class="empty">${esc(msg)}</li>`; return; }
+  list.innerHTML = results.map((r, i) => `<li role="option" id="opt${i}" data-s="${esc(r.symbol)}" aria-selected="${i === active}"><span class="c">${esc(r.symbol)}</span><span class="n">${esc(r.name)}</span><span class="e">${esc(r.exchange ?? '')}</span></li>`).join('');
+  input.setAttribute('aria-activedescendant', active >= 0 ? `opt${active}` : '');
+}
+function closeResults() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; }
+function pick(sym) { closeResults(); input.value = ''; input.blur(); selectSymbol(sym); }
+input.addEventListener('input', () => {
+  clearTimeout(debounce);
+  const q = input.value.trim();
+  if (!q) { closeResults(); return; }
+  debounce = setTimeout(async () => {
+    const seq = ++searchSeq;
+    try {
+      const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
+      if (seq !== searchSeq) return;
+      results = r.results; active = results.length ? 0 : -1;
+      renderResults(results.length ? null : '找不到符合的股票，按 Enter 直接以代號查詢');
+    } catch (e) {
+      if (seq === searchSeq) renderResults(e.message);
+    }
+  }, 250);
+});
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!results.length) return;
+    e.preventDefault();
+    active = (active + (e.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length;
+    renderResults();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    const raw = input.value.trim();
+    if (active >= 0 && results[active] && !list.hidden) pick(results[active].symbol);
+    else if (/^[A-Za-z0-9.^\-]{1,15}$/.test(raw)) pick(raw);
+  } else if (e.key === 'Escape') closeResults();
+});
+input.addEventListener('blur', () => setTimeout(closeResults, 150));
+list.addEventListener('mousedown', (e) => { const li = e.target.closest('li[data-s]'); if (li) { e.preventDefault(); pick(li.dataset.s); } });
+
+/* ---------- 其他事件 ---------- */
+$('#tickers').addEventListener('click', (e) => {
+  const rm = e.target.closest('[data-rm]');
+  if (rm) {
+    state.watch = state.watch.filter((s) => s !== rm.dataset.rm);
+    store.set('kl-watch', state.watch);
+    renderTickers(); renderQuote();
+    return;
+  }
+  const t = e.target.closest('.tk');
+  if (t && t.dataset.s !== state.symbol) selectSymbol(t.dataset.s);
+});
+$('#starBtn').addEventListener('click', () => {
+  const s = state.symbol;
+  if (!s) return;
+  state.watch = state.watch.includes(s) ? state.watch.filter((x) => x !== s) : [...state.watch, s];
+  store.set('kl-watch', state.watch);
+  renderTickers(); renderQuote();
+});
+$('#ranges').addEventListener('click', (e) => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  state.rangeN = +t.dataset.n;
+  $('#ranges').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === t));
+  setRange(); renderStats();
+});
+$('#subtabs').addEventListener('click', (e) => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  state.sub = t.dataset.k;
+  $('#subtabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === t));
+  keepRange(drawDaily); renderLegend(null);
+});
+$('#viewTabs').addEventListener('click', async (e) => {
+  const t = e.target.closest('button');
+  if (!t || t.dataset.v === state.view) return;
+  state.view = t.dataset.v;
+  $('#viewTabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === t));
+  const daily = state.view === 'daily';
+  $('#ranges').hidden = !daily;
+  $('#subWrap').hidden = !daily;
+  document.querySelectorAll('#overlays label:not(:last-child)').forEach((l) => { l.hidden = !daily; });
+  if (daily) {
+    if (state.bars.length) hideChartMsg();
+    drawDaily(); setRange(); renderLegend(null);
+  } else {
+    clear(main, mainReg); clear(sub, subReg);
+    if (state.intra) drawIntraday(); else showChartMsg('載入中…');
+    await loadIntraday();
+  }
+});
+$('#overlays').addEventListener('change', () => {
+  if (state.view === 'daily') keepRange(drawDaily); else drawIntraday();
+  renderLegend(null);
+});
+$('#colorMode').addEventListener('click', () => { state.swap = !state.swap; store.set('kl-swap', state.swap); redraw(); });
+$('#themeBtn').addEventListener('click', () => {
+  state.theme = { system: 'light', light: 'dark', dark: 'system' }[state.theme];
+  store.set('kl-theme', state.theme);
+  applyTheme(); redraw();
+});
+try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (state.theme === 'system') redraw(); }); } catch { /* 舊瀏覽器 */ }
+
+/* ---------- 啟動 ---------- */
+applyTheme();
+applySwap();
+const fromHash = decodeURIComponent(location.hash.slice(1));
+selectSymbol(/^[A-Za-z0-9.^\-]{1,15}$/.test(fromHash) ? fromHash : state.watch[0] || '2330');

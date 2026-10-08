@@ -1,0 +1,125 @@
+// 技術指標：輸入為收盤價陣列或 K 棒陣列，輸出與輸入等長，資料不足處為 NaN
+
+export function sma(a, n) {
+  const o = new Array(a.length).fill(NaN);
+  let s = 0;
+  for (let i = 0; i < a.length; i++) {
+    s += a[i];
+    if (i >= n) s -= a[i - n];
+    if (i >= n - 1) o[i] = s / n;
+  }
+  return o;
+}
+
+export function ema(a, n) {
+  const o = [];
+  const k = 2 / (n + 1);
+  let p;
+  for (let i = 0; i < a.length; i++) {
+    p = i ? a[i] * k + p * (1 - k) : a[i];
+    o.push(p);
+  }
+  return o;
+}
+
+export function boll(c, n = 20, m = 2) {
+  const mid = sma(c, n);
+  const up = [], dn = [];
+  for (let i = 0; i < c.length; i++) {
+    if (i < n - 1) { up.push(NaN); dn.push(NaN); continue; }
+    let s = 0;
+    for (let j = i - n + 1; j <= i; j++) s += (c[j] - mid[i]) ** 2;
+    const sd = Math.sqrt(s / n);
+    up.push(mid[i] + m * sd);
+    dn.push(mid[i] - m * sd);
+  }
+  return { mid, up, dn };
+}
+
+// Wilder RSI
+export function rsi(c, n = 14) {
+  const o = new Array(c.length).fill(NaN);
+  let g = 0, l = 0;
+  for (let i = 1; i < c.length; i++) {
+    const ch = c[i] - c[i - 1];
+    const G = Math.max(ch, 0), L = Math.max(-ch, 0);
+    if (i <= n) {
+      g += G; l += L;
+      if (i === n) { g /= n; l /= n; o[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l); }
+    } else {
+      g = (g * (n - 1) + G) / n;
+      l = (l * (n - 1) + L) / n;
+      o[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+    }
+  }
+  return o;
+}
+
+export function macd(c) {
+  const a = ema(c, 12), b = ema(c, 26);
+  const dif = c.map((_, i) => a[i] - b[i]);
+  const dea = ema(dif, 9);
+  const hist = dif.map((v, i) => v - dea[i]);
+  for (let i = 0; i < Math.min(33, c.length); i++) dif[i] = dea[i] = hist[i] = NaN;
+  return { dif, dea, hist };
+}
+
+// 台灣常用 KD(9,3,3)
+export function kd(bars, n = 9) {
+  const K = [], D = [];
+  let k = 50, d = 50;
+  for (let i = 0; i < bars.length; i++) {
+    if (i < n - 1) { K.push(NaN); D.push(NaN); continue; }
+    let hh = -Infinity, ll = Infinity;
+    for (let j = i - n + 1; j <= i; j++) { hh = Math.max(hh, bars[j].high); ll = Math.min(ll, bars[j].low); }
+    const rsv = hh === ll ? 50 : (bars[i].close - ll) / (hh - ll) * 100;
+    k = k * 2 / 3 + rsv / 3;
+    d = d * 2 / 3 + k / 3;
+    K.push(k); D.push(d);
+  }
+  return { K, D };
+}
+
+export function compute(bars) {
+  const c = bars.map((b) => b.close);
+  const v = bars.map((b) => b.volume);
+  return {
+    c, v,
+    ma5: sma(c, 5), ma20: sma(c, 20), ma60: sma(c, 60),
+    bb: boll(c), rsi: rsi(c), macd: macd(c), kd: kd(bars), vma20: sma(v, 20),
+  };
+}
+
+// 最近 look 根內 a 是否穿越 b
+export function crossed(a, b, look = 5) {
+  const n = a.length;
+  for (let i = n - 1; i >= Math.max(1, n - look); i--) {
+    if (!Number.isFinite(a[i - 1]) || !Number.isFinite(b[i - 1])) break;
+    if (a[i - 1] <= b[i - 1] && a[i] > b[i]) return { dir: 'golden', ago: n - 1 - i };
+    if (a[i - 1] >= b[i - 1] && a[i] < b[i]) return { dir: 'death', ago: n - 1 - i };
+  }
+  return null;
+}
+
+// 台股升降單位
+export function twTick(p) {
+  return p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
+}
+
+// 把即時報價併入日 K：同一天就更新最後一根，新的一天就加一根
+export function mergeLive(bars, q) {
+  if (!q || !q.date || q.price == null || !bars.length) return false;
+  const last = bars[bars.length - 1];
+  if (q.date < last.time) return false;
+  const bar = {
+    time: q.date,
+    open: q.open ?? last.close,
+    high: Math.max(q.high ?? q.price, q.price),
+    low: Math.min(q.low ?? q.price, q.price),
+    close: q.price,
+    volume: q.volume ?? 0,
+  };
+  if (q.date === last.time) bars[bars.length - 1] = bar;
+  else bars.push(bar);
+  return true;
+}

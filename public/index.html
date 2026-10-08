@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>K線研究室</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@900&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="app.css">
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <h1>K線研究室</h1>
+      <p>即時報價・五檔・均線・MACD・RSI・KD</p>
+    </div>
+    <div class="search" id="search">
+      <input id="searchInput" type="search" autocomplete="off" placeholder="輸入代號或名稱，例如 2330、鴻海、AAPL" aria-label="搜尋股票" aria-controls="searchList" aria-expanded="false" role="combobox">
+      <ul id="searchList" role="listbox" hidden></ul>
+    </div>
+    <div class="tools">
+      <span class="status" id="status"><i></i><span>連線中</span></span>
+      <button class="btn" id="colorMode" type="button">紅漲綠跌</button>
+      <button class="btn" id="themeBtn" type="button" aria-label="切換深淺色">深色</button>
+    </div>
+  </header>
+
+  <section class="indices" id="indices" aria-label="大盤指數"></section>
+
+  <nav class="tickers" id="tickers" aria-label="自選股"></nav>
+
+  <section class="card quote" aria-live="polite">
+    <div class="q-head">
+      <div class="q-id">
+        <div class="name"><span id="qName">—</span><button class="star" id="starBtn" type="button" aria-pressed="false" title="加入自選">☆ 自選</button></div>
+        <div class="meta" id="qMeta"></div>
+      </div>
+      <div class="q-px">
+        <span class="last num" id="qLast">—</span>
+        <span class="chg num" id="qChg"></span>
+      </div>
+    </div>
+    <div class="q-body">
+      <dl class="q-grid num" id="qGrid"></dl>
+      <div class="book" id="book" hidden>
+        <table class="num">
+          <thead><tr><th>委買量</th><th>委買價</th><th>委賣價</th><th>委賣量</th></tr></thead>
+          <tbody id="bookBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <div class="grid">
+    <div class="card charts">
+      <div class="chartbar">
+        <div class="tabs" id="viewTabs" role="group" aria-label="圖表">
+          <button type="button" data-v="daily" aria-pressed="true">日K</button>
+          <button type="button" data-v="intraday">當日走勢</button>
+        </div>
+        <div class="ranges" id="ranges" role="group" aria-label="顯示區間">
+          <button type="button" data-n="21">1月</button>
+          <button type="button" data-n="63">3月</button>
+          <button type="button" data-n="126" aria-pressed="true">6月</button>
+          <button type="button" data-n="252">1年</button>
+          <button type="button" data-n="0">2年</button>
+        </div>
+      </div>
+      <div class="ctrl" id="overlays">
+        <label><input type="checkbox" id="o-ma5" checked><span class="sw" style="background:var(--ma5)"></span>MA5</label>
+        <label><input type="checkbox" id="o-ma20" checked><span class="sw" style="background:var(--ma20)"></span>MA20</label>
+        <label><input type="checkbox" id="o-ma60" checked><span class="sw" style="background:var(--ma60)"></span>MA60</label>
+        <label><input type="checkbox" id="o-boll"><span class="sw" style="background:var(--boll)"></span>布林 (20, 2)</label>
+        <label><input type="checkbox" id="o-vol" checked>成交量</label>
+      </div>
+      <div class="legend num" id="legend"></div>
+      <div class="chart-wrap">
+        <div class="chart-main" id="main"></div>
+        <div class="overlay" id="chartMsg" hidden></div>
+      </div>
+      <div id="subWrap">
+        <div class="subbar">
+          <div class="tabs" id="subtabs" role="group" aria-label="副圖指標">
+            <button type="button" data-k="macd" aria-pressed="true">MACD</button>
+            <button type="button" data-k="rsi">RSI</button>
+            <button type="button" data-k="kd">KD</button>
+          </div>
+          <div class="legend num" id="sublegend"></div>
+        </div>
+        <div class="chart-sub" id="sub"></div>
+      </div>
+    </div>
+
+    <aside>
+      <section class="card panel">
+        <h2>技術訊號 <small>依日K收盤／盤中即時價</small></h2>
+        <div class="score"><span>偏空</span><div class="meter"><i id="meterI"></i></div><span>偏多</span></div>
+        <ul class="sig" id="signals"></ul>
+      </section>
+      <section class="card panel">
+        <h2>區間統計</h2>
+        <dl class="stats num" id="stats"></dl>
+      </section>
+    </aside>
+  </div>
+
+  <footer>
+    報價來源：台股為臺灣證券交易所「基本市況報導」，其他市場與歷史 K 線為 Yahoo Finance；盤中每 5 秒更新，資料可能有數秒至數分鐘延遲。
+    技術指標皆由歷史價格計算，僅供學習與研究，不構成任何投資建議。
+  </footer>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  HttpError, normalizeSymbol, fetchQuotes, fetchHistory, fetchIntraday, fetchIndices, search,
+} from './lib/sources.js';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.join(ROOT, 'public');
+const PORT = Number(process.env.PORT) || 5190;
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+};
+
+function sendJSON(res, status, body) {
+  res.writeHead(status, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+function requireSymbol(params) {
+  const s = normalizeSymbol(params.get('symbol'));
+  if (!s) throw new HttpError(400, '請提供有效的股票代號，例如 2330 或 AAPL');
+  return s;
+}
+
+const routes = {
+  '/healthz': async () => ({ ok: true }),
+  '/api/quote': async (p) => {
+    const symbols = [...new Set((p.get('symbols') || '').split(',').map(normalizeSymbol).filter(Boolean))].slice(0, 40);
+    if (!symbols.length) throw new HttpError(400, '請提供 symbols 參數，例如 ?symbols=2330,AAPL');
+    return { quotes: await fetchQuotes(symbols), serverTime: Date.now() };
+  },
+  '/api/history': async (p) => {
+    const range = ['6mo', '1y', '2y', '5y'].includes(p.get('range')) ? p.get('range') : '2y';
+    return fetchHistory(requireSymbol(p), range);
+  },
+  '/api/intraday': async (p) => fetchIntraday(requireSymbol(p)),
+  '/api/indices': async () => ({ indices: await fetchIndices() }),
+  '/api/search': async (p) => ({ results: await search(p.get('q')) }),
+};
+
+async function serveStatic(pathname, res) {
+  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  const file = path.join(PUBLIC, rel);
+  if (!file.startsWith(PUBLIC + path.sep)) {
+    res.writeHead(403).end();
+    return;
+  }
+  try {
+    const body = await readFile(file);
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    res.end(body);
+  } catch {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
+  }
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const route = routes[url.pathname];
+  if (!route) {
+    if (url.pathname.startsWith('/api/')) return sendJSON(res, 404, { error: '沒有這個 API' });
+    return serveStatic(url.pathname, res);
+  }
+  try {
+    sendJSON(res, 200, await route(url.searchParams));
+  } catch (e) {
+    const status = e instanceof HttpError ? e.status : 500;
+    if (status === 500) console.error(e);
+    sendJSON(res, status, { error: e instanceof HttpError ? e.message : '伺服器錯誤' });
+  }
+});
+
+server.listen(PORT, () => {
+  console.log(`K線研究室 running at http://localhost:${PORT}`);
+});
