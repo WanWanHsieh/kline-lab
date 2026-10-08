@@ -1,4 +1,4 @@
-import { compute, crossed, mergeLive } from './indicators.js';
+import { compute, crossed, mergeLive, relativeSeries, relativeReturn } from './indicators.js';
 import { renderFundamentals, resetFundamentals } from './fundamentals.js';
 import { renderChips, resetChips } from './chips.js';
 import { renderNews, resetNews } from './news.js';
@@ -6,6 +6,7 @@ import { renderLongTerm } from './longterm.js';
 import { renderSummary } from './summary.js';
 import { renderProfile } from './profile.js';
 import { analyze } from './ta.js';
+import { renderOverview } from './overview.js';
 import { initAccount, saveWatch, mergeWatch } from './account.js';
 
 // 綜合評語用到所有區塊的資料，任何一塊更新（含即時報價）都重算
@@ -13,6 +14,7 @@ function refreshSummary() {
   renderSummary({
     symbol: state.symbol, quote: state.quotes.get(state.symbol), bars: state.bars, ind: state.ind,
     chips: state.chips, fund: state.fund, news: state.news, longterm: state.longterm,
+    benchBars: state.bench.bars, benchName: state.bench.sym ? benchName() : null,
   });
 }
 
@@ -37,11 +39,13 @@ const state = {
   chipsErr: null,
   news: null,        // /api/news 回應
   longterm: null,    // /api/longterm 回應
+  ov: { open: false, rows: null, fetchedAt: 0, error: null, key: '' }, // 自選股總覽
   profile: null,     // /api/profile 回應
   profileErr: null,
   longtermErr: null,
   newsErr: null,
   twiiBars: null,    // 加權指數日 K，用來算法說會後相對大盤
+  bench: { sym: null, bars: null }, // 比較基準：台股用加權指數、其他用 S&P 500
   view: 'daily',
   sub: 'macd',
   rangeN: 126,
@@ -180,6 +184,10 @@ function drawDaily() {
     });
     add(sub, subReg, 'Line', { ...quiet, color: p.ma5, lineWidth: 1.5 }, (i) => pt(I().macd.dif[i], i));
     add(sub, subReg, 'Line', { ...quiet, color: p.ma20, lineWidth: 1.5 }, (i) => pt(I().macd.dea[i], i));
+  } else if (state.sub === 'rs') {
+    const rs = relativeSeries(B(), state.bench.bars);
+    const s = add(sub, subReg, 'Line', { ...quiet, color: p.accent, lineWidth: 1.5, priceFormat: { type: 'price', precision: 1, minMove: 0.1 } }, (i) => pt(rs[i], i));
+    s.createPriceLine({ price: 100, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: '與大盤同步' });
   } else if (state.sub === 'rsi') {
     const s = add(sub, subReg, 'Line', { ...quiet, color: p.ma60, lineWidth: 1.5, autoscaleInfoProvider: fixed }, (i) => pt(I().rsi[i], i));
     [70, 30].forEach((v) => s.createPriceLine({ price: v, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true }));
@@ -356,6 +364,14 @@ function renderLegend(i) {
   $('#legend').innerHTML = h;
   let s;
   if (state.sub === 'macd') s = `<span style="color:var(--ma5)">DIF ${f2(I.macd.dif[i])}</span><span style="color:var(--ma20)">DEA ${f2(I.macd.dea[i])}</span><span class="${tone(I.macd.hist[i])}">OSC ${f2(I.macd.hist[i])}</span>`;
+  else if (state.sub === 'rs') {
+    const rs = relativeSeries(B.slice(0, i + 1), state.bench.bars).at(-1);
+    const parts = [[21, '1 月'], [63, '3 月'], [252, '1 年']].map(([k, lab]) => {
+      const r = relativeReturn(B.slice(0, i + 1), state.bench.bars, k);
+      return r ? `<span>${lab} <b class="${tone(r.rel)}">${pct(r.rel)}</b></span>` : '';
+    }).join('');
+    s = state.bench.bars ? `<span style="color:var(--accent)">相對${benchName()} ${f2(rs)}</span>${parts}` : '<span>比較基準載入中…</span>';
+  }
   else if (state.sub === 'rsi') s = `<span style="color:var(--ma60)">RSI(14) ${f2(I.rsi[i])}</span>`;
   else s = `<span style="color:var(--ma5)">K(9) ${f2(I.kd.K[i])}</span><span style="color:var(--ma20)">D(9) ${f2(I.kd.D[i])}</span>`;
   $('#sublegend').innerHTML = s;
@@ -480,7 +496,10 @@ function renderStats() {
   const k = state.rangeN && state.rangeN < n ? state.rangeN : n;
   const seg = B.slice(n - k), ref = seg.at(-1).close;
   const ret = ref / seg[0].close - 1, hi = Math.max(...seg.map((x) => x.high));
-  $('#rangeStat').innerHTML = `${seg[0].time} 起 ${seg.length} 個交易日：區間報酬 <b class="${tone(ret)}">${pct(ret)}</b>・區間最高 ${fp(hi, ref)}，目前距高點 <b>${pct(ref / hi - 1)}</b>`;
+  let rel = '';
+  const rr = relativeReturn(B, state.bench.bars, seg.length - 1);
+  if (rr) rel = `・同期${benchName()} ${pct(rr.index)}，<b class="${tone(rr.rel)}">${rr.rel >= 0 ? '強' : '弱'}於大盤 ${pct(Math.abs(rr.rel)).replace('+', '')}</b>`;
+  $('#rangeStat').innerHTML = `${seg[0].time} 起 ${seg.length} 個交易日：區間報酬 <b class="${tone(ret)}">${pct(ret)}</b>${rel}・區間最高 ${fp(hi, ref)}，目前距高點 <b>${pct(ref / hi - 1)}</b>`;
 }
 
 /* ---------- 報價區 ---------- */
@@ -536,7 +555,33 @@ function renderQuote() {
   }
 }
 
+/* ---------- 自選股總覽 ---------- */
+function renderOv() {
+  if (!state.ov.open) return;
+  renderOverview({ ...state.ov, watch: state.watch, quotes: state.quotes, current: state.symbol, onPick: (s) => { if (s !== state.symbol) selectSymbol(s); } });
+}
+async function loadOverview(force = false) {
+  const key = state.watch.join(',');
+  // 5 分鐘內、清單沒變就不重抓
+  if (!force && state.ov.rows && state.ov.key === key && Date.now() - state.ov.fetchedAt < 5 * 60 * 1000) { renderOv(); return; }
+  if (!key) { state.ov = { ...state.ov, rows: [], error: null, key }; renderOv(); return; }
+  if (state.ov.key !== key) state.ov.rows = null;
+  state.ov.error = null;
+  renderOv();
+  try {
+    const d = await api(`/api/overview?symbols=${encodeURIComponent(key)}`);
+    state.ov = { ...state.ov, rows: d.rows, fetchedAt: d.fetchedAt, key, error: null };
+  } catch (e) {
+    state.ov.error = e.message;
+  }
+  renderOv();
+}
+
 function renderTickers() {
+  if (state.ov.open) {
+    renderOv();
+    if (state.ov.key !== state.watch.join(',')) loadOverview();
+  }
   $('#tickers').innerHTML = state.watch.map((s) => {
     const q = state.quotes.get(s), tw = isTwSym(s);
     const price = q ? `<span>${fp(q.price, q.price, tw)}</span> <span class="${tone(q.change)}">${pct(q.changePct)}</span>` : '<span class="flat">—</span>';
@@ -593,7 +638,7 @@ function miniChartOpts() {
 }
 function renderChipsNow() {
   refreshSummary();
-  renderChips({ chips: state.chips, error: state.chipsErr, bars: state.bars, palette, chartOpts: miniChartOpts });
+  renderChips({ chips: state.chips, error: state.chipsErr, bars: state.bars, quote: state.quotes.get(state.symbol), palette, chartOpts: miniChartOpts });
 }
 async function loadChips(sym, seq) {
   try {
@@ -656,6 +701,25 @@ async function loadNews(sym, seq) {
   if (state.view === 'daily') applyMarkers();
 }
 
+/* ---------- 比較基準（相對大盤強弱） ---------- */
+const benchSymbol = (sym) => (isTwSym(sym) ? '^TWII' : '^GSPC');
+function benchName() { return state.bench.sym === '^GSPC' ? 'S&P 500' : '加權指數'; }
+async function loadBench(sym, seq) {
+  const b = benchSymbol(sym);
+  if (state.bench.sym === b && state.bench.bars) return;
+  state.bench = { sym: null, bars: null }; // 台股、美股切換時先清掉，避免拿錯的指數比較
+  try {
+    const h = await api(`/api/history?symbol=${encodeURIComponent(b)}`);
+    state.bench = { sym: b, bars: h.bars };
+    if (b === '^TWII') state.twiiBars = h.bars;
+  } catch { return; }
+  if (seq !== state.loadSeq) return;
+  renderStats();
+  refreshSummary();
+  if (state.view === 'daily' && state.sub === 'rs') keepRange(drawDaily);
+  renderLegend(null);
+}
+
 async function loadFundamentals(sym, seq) {
   try {
     const [f] = await Promise.all([
@@ -693,6 +757,7 @@ async function selectSymbol(sym) {
   renderLongTermNow();
   loadNews(sym, seq);
   loadLongTerm(sym, seq);
+  loadBench(sym, seq);
   loadFundamentals(sym, seq);
   loadChips(sym, seq);
 
@@ -761,6 +826,7 @@ async function poll() {
     state.err = null;
     state.lastOk = new Date();
     renderQuote(); renderTickers(); applyLiveQuote(); refreshSummary();
+    if (state.ov.open) loadOverview(); // 超過 5 分鐘才會真的重抓
     if (state.view === 'intraday' && state.quotes.get(state.symbol)?.marketState === 'open') loadIntraday();
   } catch (e) {
     state.err = e.message;
@@ -780,6 +846,18 @@ function showPanel(name) {
 }
 $('#secTabs').addEventListener('click', (e) => { const t = e.target.closest('[role=tab]'); if (t) showPanel(t.dataset.p); });
 showPanel(['company', 'fund', 'chips', 'long'].includes(store.get('kl-panel')) ? store.get('kl-panel') : 'company');
+
+// 自選股總覽表：展開才載入，記住展開狀態
+function setOvOpen(on) {
+  state.ov.open = on;
+  $('#ovCard').hidden = !on;
+  $('#ovToggle').setAttribute('aria-expanded', on);
+  $('#ovToggle').textContent = on ? '收起總覽表' : '展開總覽表';
+  store.set('kl-ov-open', on);
+  if (on) loadOverview();
+}
+$('#ovToggle').addEventListener('click', () => setOvOpen(!state.ov.open));
+setOvOpen(store.get('kl-ov-open', false));
 
 function setSigExpanded(on) {
   $('#sigPanel').classList.toggle('expanded', on);

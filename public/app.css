@@ -289,6 +289,21 @@ dialog.auth .f-note{margin:0 0 14px}
 .sig-panel .f-h{margin-bottom:10px}
 .sig-panel .f-h h2{margin:0}
 
+/* 自選股總覽 */
+.watch-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:-6px}
+.wb-title{font-size:13px;color:var(--muted);letter-spacing:.08em}
+.ov-card{padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+table.ov{min-width:720px;font-size:13px}
+.ov th{cursor:pointer;user-select:none}
+.ov th[aria-sort="ascending"],.ov th[aria-sort="descending"]{color:var(--accent)}
+.ov tbody tr{cursor:pointer}
+.ov tbody tr:hover td{background:var(--soft)}
+.ov td small{display:block;font-size:11px;color:var(--muted)}
+.ov td small.up{color:var(--up)} .ov td small.down{color:var(--down)}
+.ov td b{font-family:var(--f-body)}
+.ov .warn{color:var(--warn);font-weight:600}
+.ov .pill{font-size:11px}
+
 /* company profile */
 .pf-facts{margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:6px 18px;font-size:13px}
 .pf-facts div{display:flex;gap:10px;border-bottom:1px dashed var(--line);padding-bottom:4px;min-width:0}

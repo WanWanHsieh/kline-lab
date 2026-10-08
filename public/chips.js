@@ -188,6 +188,57 @@ function renderMargin(ctx) {
   sum.innerHTML = h;
 }
 
+/* ---------- 本益比河流圖 ---------- */
+function renderRiver(ctx) {
+  const res = ctx.chips?.river, sum = $('#riverSum'), el = $('#riverChart'), legend = $('#riverLegend');
+  $('#riverAsOf').textContent = '';
+  const fail = (msg) => {
+    sum.innerHTML = `<span class="f-err">${esc(msg)}</span>`;
+    legend.innerHTML = '';
+    el.hidden = true;
+    clearChart('riverChart');
+  };
+  if (res?.error || !res?.data) return fail(res?.error || '沒有河流圖資料');
+  const { multiples, points } = res.data;
+  const last = points.at(-1);
+  // 最新一筆本益比失真（虧損或超過 100 倍）時沒有當天的點，河道沒有參考意義
+  const lastBar = ctx.bars?.at(-1)?.time;
+  if (lastBar && (Date.parse(lastBar) - Date.parse(last.date)) / 86400000 > 10) {
+    return fail('目前近四季獲利偏低或虧損，本益比失真，河流圖沒有參考意義；可改看上方的股價淨值比。');
+  }
+  // 最高與最低河道相差 3 倍以上，代表過去獲利波動大、河道很寬
+  const wide = multiples.at(-1) / multiples[0] > 3;
+  $('#riverAsOf').textContent = asOfText(res, last.date);
+
+  const price = ctx.quote?.price ?? last.close, eps = last.eps;
+  const levels = multiples.map((m) => ({ m, v: eps * m }));
+  const fmtP = (v) => v.toLocaleString('en-US', { maximumFractionDigits: v >= 100 ? 0 : 2 });
+  let pos;
+  const upper = levels.find((l) => l.v >= price);
+  const lower = [...levels].reverse().find((l) => l.v < price);
+  if (!lower) pos = `低於最低的 ${levels[0].m} 倍河道（${fmtP(levels[0].v)}），以近 5 年標準來看處於<b class="up">偏低</b>區`;
+  else if (!upper) pos = `高於最高的 ${levels.at(-1).m} 倍河道（${fmtP(levels.at(-1).v)}），以近 5 年標準來看處於<b class="down">偏高</b>區`;
+  else pos = `介於 ${lower.m} 倍（${fmtP(lower.v)}）與 ${upper.m} 倍（${fmtP(upper.v)}）河道之間`;
+  sum.innerHTML = `近四季 EPS <b>${eps.toFixed(2)} 元</b>，目前股價 <b>${fmtP(price)}</b> ${pos}。`
+    + (wide ? ' <span class="f-err">這檔股票過去獲利波動大，河道很寬，參考性較低。</span>' : '');
+
+  el.hidden = false;
+  const p = ctx.palette();
+  // 由便宜到昂貴：綠 → 藍 → 灰 → 橘 → 紅（跟著紅漲綠跌設定的 --down／--up）
+  const colors = [p.down, p.ma20, p.muted, p.warn, p.up];
+  const pick = (i) => colors[Math.round(i * (colors.length - 1) / Math.max(1, levels.length - 1))];
+  const ch = chart('riverChart', ctx.chartOpts());
+  const pf = { type: 'price', precision: price >= 100 ? 0 : 2, minMove: price >= 100 ? 1 : 0.01 };
+  levels.forEach((l, i) => {
+    add(ch, 'Line', { color: pick(i), lineWidth: 1, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, title: `${l.m}倍`, priceFormat: pf })
+      .setData(points.map((pt) => ({ time: pt.date, value: +(pt.eps * l.m).toFixed(2) })));
+  });
+  add(ch, 'Line', { color: p.ink, lineWidth: 2, priceLineVisible: false, priceFormat: pf, title: '股價' })
+    .setData(points.map((pt) => ({ time: pt.date, value: pt.close })));
+  ch.c.timeScale().fitContent();
+  legend.innerHTML = levels.map((l, i) => `<span><i style="background:${pick(i)}"></i>${l.m} 倍</span>`).join('') + `<span><i style="background:${p.ink}"></i>股價</span>`;
+}
+
 /* ---------- 對外 ---------- */
 export function resetChips() { valKey = null; }
 
@@ -220,7 +271,8 @@ export function renderChips(ctx) {
   if (!ctx.chips) {
     ['#valSum', '#instSum', '#marginSum'].forEach((s) => { $(s).textContent = ctx.error || '載入中…'; });
     $('#valTiles').innerHTML = ''; $('#instTable').innerHTML = '';
-    ['valChart', 'instChart'].forEach(clearChart);
+    ['valChart', 'instChart', 'riverChart'].forEach(clearChart);
+    $('#riverSum').textContent = ctx.error || '載入中…'; $('#riverLegend').innerHTML = '';
     $('#chipsSrc').textContent = '';
     return;
   }
@@ -228,4 +280,5 @@ export function renderChips(ctx) {
   renderValuation(ctx);
   renderInstitutional(ctx);
   renderMargin(ctx);
+  renderRiver(ctx);
 }

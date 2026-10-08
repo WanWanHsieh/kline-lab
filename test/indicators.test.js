@@ -58,3 +58,19 @@ test('percentileRank 與 quantile', () => {
   assert.equal(quantile(v, 0.25), 20);
   assert.equal(quantile([NaN, 4, null, 2], 1), 4);
 });
+
+test('relativeSeries 與 relativeReturn', async () => {
+  const { relativeSeries, relativeReturn } = await import('../public/indicators.js');
+  const bars = ['d1', 'd2', 'd3', 'd4'].map((time, i) => ({ time, close: [100, 110, 120, 132][i] }));
+  const idx = [{ time: 'd1', close: 1000 }, { time: 'd2', close: 1100 }, { time: 'd4', close: 1100 }]; // d3 缺資料
+  const rs = relativeSeries(bars, idx);
+  assert.equal(rs[0], 100);
+  assert.equal(rs[1], 100); // 同步上漲 10%
+  assert.ok(Math.abs(rs[2] - 120 / 1.1) < 1e-9); // d3 沿用 d2 的指數
+  assert.ok(Math.abs(rs[3] - 120) < 1e-9);
+  const r = relativeReturn(bars, idx, 2);
+  assert.ok(Math.abs(r.stock - 0.2) < 1e-12);
+  assert.equal(r.index, 0);
+  assert.ok(Math.abs(r.rel - 0.2) < 1e-12);
+  assert.equal(relativeReturn(bars, [], 2), null);
+});

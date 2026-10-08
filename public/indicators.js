@@ -138,3 +138,30 @@ export function mergeLive(bars, q) {
   else bars.push(bar);
   return true;
 }
+
+// 相對大盤強弱：股價與指數都從第一個共同交易日起算為 100，取兩者的比值（>100 代表強於大盤）。
+// 指數缺當天資料時沿用前一個交易日的收盤
+export function relativeSeries(bars, idxBars) {
+  const idx = new Map((idxBars || []).map((b) => [b.time, b.close]));
+  const out = new Array(bars.length).fill(NaN);
+  let base = null, lastIdx = null;
+  for (let i = 0; i < bars.length; i++) {
+    lastIdx = idx.get(bars[i].time) ?? lastIdx;
+    if (lastIdx == null) continue;
+    if (!base) base = { c: bars[i].close, x: lastIdx };
+    out[i] = (bars[i].close / base.c) / (lastIdx / base.x) * 100;
+  }
+  return out;
+}
+
+// 近 k 根 K 棒：股票、指數的漲跌幅與差距
+export function relativeReturn(bars, idxBars, k) {
+  const n = bars.length - 1;
+  if (n - k < 0 || !idxBars?.length) return null;
+  const idx = new Map(idxBars.map((b) => [b.time, b.close]));
+  const at = (i) => { for (let j = i; j >= 0; j--) { const v = idx.get(bars[j].time); if (v != null) return v; } return null; };
+  const x0 = at(n - k), x1 = at(n);
+  if (!x0 || !x1) return null;
+  const stock = bars[n].close / bars[n - k].close - 1, index = x1 / x0 - 1;
+  return { stock, index, rel: stock - index };
+}

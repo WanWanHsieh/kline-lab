@@ -1,7 +1,7 @@
 // 綜合評語：把網站上各區塊的資料整理成「正面因素／需要留意／近期事件」。
 // 只陳述資料，不下買賣結論；隨即時報價重新計算。
 
-import { percentileRank } from './indicators.js';
+import { percentileRank, relativeReturn } from './indicators.js';
 import { PER_DISTORT } from './fundamentals.js';
 
 const $ = (s) => document.querySelector(s);
@@ -39,6 +39,11 @@ export function buildPoints(ctx) {
     else if (r <= 30) add('neg', '技術', `RSI ${r.toFixed(0)}，短線跌深，賣壓仍重`);
     const vr = ind.v[n] / ind.vma20[n];
     if (fin(vr) && vr >= 2) add('evt', '量能', `今日成交量是 20 日均量的 ${vr.toFixed(1)} 倍${q?.marketState === 'open' ? '（盤中累計）' : ''}`);
+  }
+  // 相對大盤：近 3 個月差距 10 個百分點以上才提
+  const rr = ctx.benchBars ? relativeReturn(bars, ctx.benchBars, 63) : null;
+  if (rr && Math.abs(rr.rel) >= 0.1) {
+    add(rr.rel > 0 ? 'pos' : 'neg', '強弱', `近 3 個月${rr.rel > 0 ? '強' : '弱'}於${ctx.benchName ?? '大盤'} ${pct(Math.abs(rr.rel)).replace('+', '')}（個股 ${pct(rr.stock)}、大盤 ${pct(rr.index)}）`);
   }
   if (q && fin(q.changePct) && Math.abs(q.changePct) >= 0.05) {
     add('evt', '股價', `今日${q.changePct > 0 ? '大漲' : '大跌'} ${pct(q.changePct, 2)}${fin(q.limitUp) && q.price >= q.limitUp ? '，觸及漲停' : fin(q.limitDown) && q.price <= q.limitDown ? '，觸及跌停' : ''}`, null, Math.sign(q.changePct));

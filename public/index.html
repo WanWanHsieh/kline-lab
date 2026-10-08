@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@900&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="app.css?v=20261008b">
+<link rel="stylesheet" href="app.css?v=20261009">
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -31,6 +31,14 @@
 
   <section class="indices" id="indices" aria-label="大盤指數"></section>
 
+  <div class="watch-bar">
+    <span class="wb-title">自選股</span>
+    <button class="btn sm" id="ovToggle" type="button" aria-expanded="false" aria-controls="ovCard">展開總覽表</button>
+  </div>
+  <section class="card ov-card" id="ovCard" aria-label="自選股總覽" hidden>
+    <div class="tscroll" id="ovBody"></div>
+    <p class="f-note" id="ovNote"></p>
+  </section>
   <nav class="tickers" id="tickers" aria-label="自選股"></nav>
 
   <section class="card quote" aria-live="polite">
@@ -105,6 +113,7 @@
             <button type="button" data-k="macd" aria-pressed="true">MACD</button>
             <button type="button" data-k="rsi">RSI</button>
             <button type="button" data-k="kd">KD</button>
+            <button type="button" data-k="rs" title="股價相對大盤的強弱，高於 100 代表強於大盤">強弱</button>
           </div>
           <div class="legend num" id="sublegend"></div>
         </div>
@@ -190,6 +199,13 @@
       <p class="f-sum" id="valSum">載入中…</p>
       <div class="mini-chart" id="valChart"></div>
       <p class="f-note">本益比以近四季 EPS 計算、股價淨值比以最近一季淨值計算，由證交所／櫃買中心每日公布。獲利快速成長或衰退時，本益比會跟著大幅變動，要搭配下方的 EPS 成長率一起看。</p>
+    </section>
+    <section class="f-block" aria-labelledby="riverTitle">
+      <h3 id="riverTitle">本益比河流圖 <span class="asof" id="riverAsOf"></span></h3>
+      <p class="f-sum" id="riverSum">載入中…</p>
+      <div class="mini-chart river-chart" id="riverChart"></div>
+      <div class="revlegend" id="riverLegend"></div>
+      <p class="f-note">每條河道 ＝ 當時的近四季 EPS × 固定倍數；倍數取這檔股票近 5 年本益比的 10、30、50、70、90 百分位。股價貼近上方河道代表以歷史標準來看偏貴，貼近下方偏便宜。EPS 成長快時河道會整體往上移。</p>
     </section>
     <div class="fund-grid">
       <section class="f-block" aria-labelledby="instTitle">
@@ -310,6 +326,6 @@
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script type="module" src="app.js?v=20261008b"></script>
+<script type="module" src="app.js?v=20261009"></script>
 </body>
 </html>

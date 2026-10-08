@@ -8,6 +8,7 @@ import {
 import { fetchFundamentals, fetchChips, fetchLongTerm } from './lib/fundamentals.js';
 import { fetchNews } from './lib/news.js';
 import { fetchProfile } from './lib/profile.js';
+import { fetchOverview } from './lib/overview.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -55,6 +56,11 @@ const routes = {
   '/api/news': async (p) => fetchNews(requireSymbol(p)),
   '/api/longterm': async (p) => fetchLongTerm(requireSymbol(p)),
   '/api/profile': async (p) => fetchProfile(requireSymbol(p)),
+  '/api/overview': async (p) => {
+    const symbols = [...new Set((p.get('symbols') || '').split(',').map(normalizeSymbol).filter(Boolean))].slice(0, 50);
+    if (!symbols.length) throw new HttpError(400, '請提供 symbols 參數');
+    return fetchOverview(symbols);
+  },
   '/api/indices': async () => ({ indices: await fetchIndices() }),
   '/api/search': async (p) => ({ results: await search(p.get('q')) }),
 };

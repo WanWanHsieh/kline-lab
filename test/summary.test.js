@@ -36,6 +36,12 @@ test('buildPoints 依資料分到正面／留意／事件，缺資料的區塊�
   assert.ok(find(pts, 'neg', /外資連續 5 日賣超/));
 });
 
+test('buildPoints 近 3 個月明顯強於大盤時列為偏多', () => {
+  const idx = bars.map((b) => ({ time: b.time, close: 1000 })); // 大盤持平，個股一路漲
+  const pts = buildPoints({ bars, ind, benchBars: idx, benchName: '加權指數' });
+  assert.ok(find(pts, 'pos', /近 3 個月強於加權指數/));
+});
+
 test('buildPoints 投信連續買超列為正面', () => {
   const pts = buildPoints({ quote: null, bars: [], ind: null, chips: { institutional: { data: Array.from({ length: 25 }, () => ({ foreign: 0, trust: 10 })) } } });
   assert.ok(find(pts, 'pos', /投信連續 25 日買超，近 20 日累計買超 200 張/));
