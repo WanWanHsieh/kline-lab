@@ -64,5 +64,9 @@ test('analyze 產生各段文章，資料不足時回傳 null', () => {
   assert.deepEqual(r.sections.map((s) => s.key), ['trend', 'momentum', 'volume', 'volatility', 'levels', 'watch']);
   assert.match(r.sections[0].text, /多頭排列/);
   assert.ok(!r.sections.some((s) => /建議|買進|賣出/.test(s.text)), '文章不應出現買賣建議');
+  // 一路上漲：趨勢段標成偏多，並在 html 中把「多頭排列」標成紅色；text 不含標籤
+  assert.equal(r.sections[0].tone, 'bull');
+  assert.match(r.sections[0].html, /<em class="t-up">多頭排列<\/em>/);
+  assert.ok(!/<[^>]+>/.test(r.sections[0].text));
   assert.equal(analyze(up.slice(0, 50), compute(up.slice(0, 50))), null);
 });

@@ -203,7 +203,9 @@ function renderTA() {
     $('#taBody').textContent = state.bars.length ? '歷史資料不足 80 個交易日，無法做技術面解讀。' : '載入中…';
     $('#taAsOf').textContent = '';
   } else {
-    $('#taBody').innerHTML = ta.sections.map((sec) => `<p class="${sec.key}"><span class="ta-k">${sec.title}</span><span>${esc(sec.text)}</span></p>`).join('');
+    // sec.html 是 ta.js 用固定字串與數字組出的標記，不含外部資料，可直接放入
+    const toneLabel = { bull: '偏多', bear: '偏空', neutral: '' };
+    $('#taBody').innerHTML = ta.sections.map((sec) => `<p class="${sec.key} tone-${sec.tone}"><span class="ta-k">${sec.title}${toneLabel[sec.tone] ? `<small>${toneLabel[sec.tone]}</small>` : ''}</span><span>${sec.html}</span></p>`).join('');
     const q = state.quotes.get(state.symbol);
     $('#taAsOf').textContent = q?.date ? `依 ${q.date} ${q.time ?? ''} 價格` : `依 ${state.bars.at(-1).time} 收盤`;
   }

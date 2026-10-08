@@ -259,10 +259,21 @@ dialog.auth .f-note{margin:0 0 14px}
 /* 技術面解讀 */
 .ta{padding:16px 18px;display:flex;flex-direction:column;gap:10px}
 .ta-body{display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.8;max-width:90ch}
-.ta-body p{margin:0;display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:10px}
-.ta-k{color:var(--muted);font-weight:500;font-size:13px;padding-top:2px}
-.ta-body p.watch{background:var(--soft);border-radius:8px;padding:8px 10px}
-@media (max-width:600px){.ta-body p{grid-template-columns:minmax(0,1fr);gap:0}}
+.ta-body p{margin:0;display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:10px;padding:6px 0 6px 10px;border-left:3px solid var(--line)}
+.ta-k{color:var(--muted);font-weight:500;font-size:13px;padding-top:2px;display:flex;flex-direction:column;gap:2px}
+.ta-k small{align-self:flex-start;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;border:1px solid currentColor}
+/* 段落多空：左側色條與標籤（紅漲綠跌設定切換時一起對調） */
+.ta-body p.tone-bull{border-left-color:var(--up)} .ta-body p.tone-bull .ta-k small{color:var(--up)}
+.ta-body p.tone-bear{border-left-color:var(--down)} .ta-body p.tone-bear .ta-k small{color:var(--down)}
+.ta-body p.watch{background:var(--soft);border-radius:0 8px 8px 0;border-left-color:var(--accent);padding:8px 10px}
+/* 文中標記：偏多紅、偏空綠、警示橘、數字粗體 */
+.ta-body em{font-style:normal;font-weight:600}
+.ta-body em.t-up{color:var(--up)} .ta-body em.t-down{color:var(--down)} .ta-body em.t-warn{color:var(--warn)}
+.ta-body b{font-family:var(--f-mono);font-weight:600;color:var(--ink)}
+@media (max-width:600px){
+  .ta-body p{grid-template-columns:minmax(0,1fr);gap:2px}
+  .ta-k{flex-direction:row;align-items:center;gap:6px}
+}
 
 /* 下半部分頁 */
 .sec-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;margin-top:4px}

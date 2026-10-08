@@ -94,95 +94,131 @@ export function analyze(bars, ind, fmt = (v) => v.toFixed(2)) {
   const c = ind.c[n], m5 = ind.ma5[n], m20 = ind.ma20[n], m60 = ind.ma60[n];
   const lv = keyLevels(bars, ind);
   const sections = [];
-  const levelText = (l) => `${fmt(l.price)}（${l.kind === 'ma' ? l.name : l.touches > 1 ? `前波高低點，觸及 ${l.touches} 次` : '前波高低點'}）`;
+  // 標記：U 偏多（紅）、D 偏空（綠）、W 警示（橘）、B 重點數字（粗體）。內容都是程式算出的數字與固定字串，不含外部輸入
+  const U = (s) => `<em class="t-up">${s}</em>`;
+  const D = (s) => `<em class="t-down">${s}</em>`;
+  const W = (s) => `<em class="t-warn">${s}</em>`;
+  const B = (s) => `<b>${s}</b>`;
+  const push = (key, title, html, score) => sections.push({
+    key, title, html, text: html.replace(/<[^>]+>/g, ''),
+    tone: score > 0 ? 'bull' : score < 0 ? 'bear' : 'neutral',
+  });
+  const levelText = (l) => `${B(fmt(l.price))}（${l.kind === 'ma' ? l.name : l.touches > 1 ? `前波高低點，觸及 ${l.touches} 次` : '前波高低點'}）`;
 
   // 趨勢
   {
+    let score = 0;
     const above = [m5, m20, m60].filter((m) => c > m).length;
     const slope20 = (m20 - ind.ma20[n - 5]) / ind.ma20[n - 5];
     let t;
-    if (m5 > m20 && m20 > m60) t = '均線呈多頭排列（5 日 > 20 日 > 60 日），中期趨勢向上';
-    else if (m5 < m20 && m20 < m60) t = '均線呈空頭排列（5 日 < 20 日 < 60 日），中期趨勢向下';
+    if (m5 > m20 && m20 > m60) { t = `均線呈${U('多頭排列')}（5 日 > 20 日 > 60 日），中期趨勢向上`; score += 2; }
+    else if (m5 < m20 && m20 < m60) { t = `均線呈${D('空頭排列')}（5 日 < 20 日 < 60 日），中期趨勢向下`; score -= 2; }
     else t = '均線糾結、排列不一致，趨勢方向還不明確';
-    let s = `收盤 ${fmt(c)}，站上 ${above} 條均線（5、20、60 日）；${t}。`;
-    s += `月線（${fmt(m20)}）近 5 日${slope20 > 0.002 ? '上升' : slope20 < -0.002 ? '下降' : '持平'} ${absPct(slope20)}`;
-    s += `，股價${c >= m60 ? '在' : '跌破'}季線（${fmt(m60)}）${c >= m60 ? '之上' : ''}。`;
+    let s = `收盤 ${B(fmt(c))}，站上 ${B(above)} 條均線（5、20、60 日）；${t}。`;
+    const dir = slope20 > 0.002 ? U('上升') : slope20 < -0.002 ? D('下降') : '持平';
+    s += `月線（${B(fmt(m20))}）近 5 日${dir} ${absPct(slope20)}`;
+    if (c >= m60) s += `，股價在季線（${B(fmt(m60))}）之上。`;
+    else { s += `，股價${D('跌破季線')}（${B(fmt(m60))}）。`; score -= 1; }
     const toHigh = c / lv.yearHigh - 1, toLow = c / lv.yearLow - 1;
-    s += toHigh > -0.03 ? ` 距一年高點 ${fmt(lv.yearHigh)} 只差 ${absPct(toHigh)}，處於高檔區。`
-      : toLow < 0.05 ? ` 距一年低點 ${fmt(lv.yearLow)} 只有 ${absPct(toLow)}，處於低檔區。`
-        : ` 距一年高點 ${fmt(lv.yearHigh)} 還有 ${absPct(toHigh)}，距一年低點 ${fmt(lv.yearLow)} 已上漲 ${absPct(toLow)}。`;
-    sections.push({ key: 'trend', title: '趨勢', text: s });
+    s += toHigh > -0.03 ? ` 距一年高點 ${B(fmt(lv.yearHigh))} 只差 ${B(absPct(toHigh))}，處於${W('高檔區')}。`
+      : toLow < 0.05 ? ` 距一年低點 ${B(fmt(lv.yearLow))} 只有 ${B(absPct(toLow))}，處於${W('低檔區')}。`
+        : ` 距一年高點 ${B(fmt(lv.yearHigh))} 還有 ${absPct(toHigh)}，距一年低點 ${B(fmt(lv.yearLow))} 已上漲 ${absPct(toLow)}。`;
+    push('trend', '趨勢', s, score);
   }
 
   // 動能
   {
+    let score = 0;
     const h = ind.macd.hist;
     let shrink = 0, grow = 0;
     for (let i = n; i > n - 5 && fin(h[i - 1]); i--) {
       if (Math.abs(h[i]) < Math.abs(h[i - 1])) { if (grow) break; shrink++; } else { if (shrink) break; grow++; }
     }
     const dif = ind.macd.dif[n], dea = ind.macd.dea[n];
-    let s = `MACD 的 DIF ${dif > dea ? '在 DEA 之上' : '在 DEA 之下'}、${dif > 0 ? '位於零軸上方' : '位於零軸下方'}`;
-    if (shrink >= 2) s += `，柱狀體連續 ${shrink} 天縮小，${h[n] > 0 ? '上漲' : '下跌'}力道正在減弱`;
-    else if (grow >= 2) s += `，柱狀體連續 ${grow} 天放大，${h[n] > 0 ? '上漲' : '下跌'}力道增強`;
+    let s = `MACD 的 DIF ${dif > dea ? U('在 DEA 之上') : D('在 DEA 之下')}、${dif > 0 ? '位於零軸上方' : '位於零軸下方'}`;
+    score += dif > dea ? 1 : -1;
+    if (shrink >= 2) s += `，柱狀體連續 ${B(shrink)} 天縮小，${W(`${h[n] > 0 ? '上漲' : '下跌'}力道正在減弱`)}`;
+    else if (grow >= 2) s += `，柱狀體連續 ${B(grow)} 天放大，${h[n] > 0 ? U('上漲力道增強') : D('下跌力道增強')}`;
     s += '。';
     const r = ind.rsi[n], r5 = ind.rsi[n - 5];
-    s += ` RSI(14) 為 ${r.toFixed(1)}${r >= 70 ? '，進入超買區' : r <= 30 ? '，進入超賣區' : r >= 50 ? '，偏強' : '，偏弱'}，較 5 日前${r > r5 + 2 ? '上升' : r < r5 - 2 ? '下降' : '持平'}。`;
-    const K = ind.kd.K[n], D = ind.kd.D[n], pK = ind.kd.K[n - 1], pD = ind.kd.D[n - 1];
-    const cross = pK <= pD && K > D ? '黃金交叉' : pK >= pD && K < D ? '死亡交叉' : null;
+    const rTag = r >= 70 ? `，進入${W('超買區')}` : r <= 30 ? `，進入${W('超賣區')}` : r >= 50 ? `，${U('偏強')}` : `，${D('偏弱')}`;
+    s += ` RSI(14) 為 ${B(r.toFixed(1))}${rTag}，較 5 日前${r > r5 + 2 ? '上升' : r < r5 - 2 ? '下降' : '持平'}。`;
+    if (r < 70 && r > 30) score += r >= 50 ? 1 : -1;
+    const K = ind.kd.K[n], Dv = ind.kd.D[n], pK = ind.kd.K[n - 1], pD = ind.kd.D[n - 1];
+    const cross = pK <= pD && K > Dv ? 'golden' : pK >= pD && K < Dv ? 'death' : null;
     const zone = K >= 80 ? '高檔' : K <= 20 ? '低檔' : '中段';
-    s += ` KD 位於${zone}（K ${K.toFixed(1)}／D ${D.toFixed(1)}）${cross ? `，今天出現${cross}` : K > D ? '，K 在 D 之上' : '，K 在 D 之下'}`;
-    if (zone === '高檔' && cross === '死亡交叉') s += '，短線常見整理';
-    if (zone === '低檔' && cross === '黃金交叉') s += '，短線有反彈跡象';
+    s += ` KD 位於${zone === '中段' ? zone : W(zone)}（K ${B(K.toFixed(1))}／D ${B(Dv.toFixed(1))}）`;
+    s += cross === 'golden' ? `，今天出現${U('黃金交叉')}` : cross === 'death' ? `，今天出現${D('死亡交叉')}` : K > Dv ? '，K 在 D 之上' : '，K 在 D 之下';
+    if (cross) score += cross === 'golden' ? 1 : -1;
+    if (zone === '高檔' && cross === 'death') s += `，${W('短線常見整理')}`;
+    if (zone === '低檔' && cross === 'golden') s += `，${U('短線有反彈跡象')}`;
     s += '。';
     const dv = divergence(bars, ind.rsi);
-    if (dv?.type === 'bearish') s += ` 另外出現 RSI 頂背離：股價波段高點從 ${fmt(dv.a.price)} 墊高到 ${fmt(dv.b.price)}，RSI 卻從 ${ind.rsi[dv.a.i].toFixed(0)} 降到 ${ind.rsi[dv.b.i].toFixed(0)}，代表追價力道沒有跟上。`;
-    if (dv?.type === 'bullish') s += ` 另外出現 RSI 底背離：股價波段低點從 ${fmt(dv.a.price)} 降到 ${fmt(dv.b.price)}，RSI 卻從 ${ind.rsi[dv.a.i].toFixed(0)} 升到 ${ind.rsi[dv.b.i].toFixed(0)}，代表賣壓有減輕跡象。`;
-    sections.push({ key: 'momentum', title: '動能', text: s });
+    if (dv?.type === 'bearish') {
+      s += ` 另外出現${D('RSI 頂背離')}：股價波段高點從 ${fmt(dv.a.price)} 墊高到 ${fmt(dv.b.price)}，RSI 卻從 ${ind.rsi[dv.a.i].toFixed(0)} 降到 ${ind.rsi[dv.b.i].toFixed(0)}，代表追價力道沒有跟上。`;
+      score -= 1;
+    }
+    if (dv?.type === 'bullish') {
+      s += ` 另外出現${U('RSI 底背離')}：股價波段低點從 ${fmt(dv.a.price)} 降到 ${fmt(dv.b.price)}，RSI 卻從 ${ind.rsi[dv.a.i].toFixed(0)} 升到 ${ind.rsi[dv.b.i].toFixed(0)}，代表賣壓有減輕跡象。`;
+      score += 1;
+    }
+    push('momentum', '動能', s, score);
   }
 
   // 量價
   {
+    let score = 0;
     let upV = 0, downV = 0, upD = 0, downD = 0;
     for (let i = n - 9; i <= n; i++) {
       if (bars[i].close >= bars[i - 1].close) { upV += bars[i].volume; upD++; } else { downV += bars[i].volume; downD++; }
     }
     const vr = ind.v[n] / ind.vma20[n];
-    let s = `近 10 個交易日上漲 ${upD} 天、下跌 ${downD} 天`;
+    let s = `近 10 個交易日上漲 ${B(upD)} 天、下跌 ${B(downD)} 天`;
     if (upD && downD) {
       const ratio = (upV / upD) / (downV / downD);
-      s += `，上漲日的平均成交量是下跌日的 ${ratio.toFixed(1)} 倍`;
-      s += ratio >= 1.2 ? '，買盤較積極，量價配合' : ratio <= 0.8 ? '，下跌時量比較大，賣壓較重' : '，買賣力道相當';
+      s += `，上漲日的平均成交量是下跌日的 ${B(ratio.toFixed(1))} 倍`;
+      if (ratio >= 1.2) { s += `，${U('買盤較積極，量價配合')}`; score += 1; }
+      else if (ratio <= 0.8) { s += `，${D('下跌時量比較大，賣壓較重')}`; score -= 1; }
+      else s += '，買賣力道相當';
     }
-    s += `。今日成交量為 20 日均量的 ${fin(vr) ? vr.toFixed(1) : '—'} 倍`;
+    s += `。今日成交量為 20 日均量的 ${B(fin(vr) ? vr.toFixed(1) : '—')} 倍`;
     const chg = c / ind.c[n - 1] - 1;
-    if (vr >= 1.5) s += chg >= 0 ? '，價漲量增' : '，價跌量增，要留意賣壓';
-    else if (vr <= 0.6) s += '，量能明顯萎縮，觀望氣氛濃';
+    if (vr >= 1.5) {
+      s += chg >= 0 ? `，${U('價漲量增')}` : `，${D('價跌量增')}，要留意賣壓`;
+      score += chg >= 0 ? 1 : -1;
+    } else if (vr <= 0.6) s += `，${W('量能明顯萎縮')}，觀望氣氛濃`;
     s += '。';
-    sections.push({ key: 'volume', title: '量價', text: s });
+    push('volume', '量價', s, score);
   }
 
-  // 波動
+  // 波動（只描述，不計多空）
   {
     const bw = (i) => (ind.bb.up[i] - ind.bb.dn[i]) / ind.bb.mid[i];
     const bws = []; for (let i = Math.max(20, n - 120); i <= n; i++) bws.push(bw(i));
     const p = percentileRank(bws, bw(n));
     const pos = (c - ind.bb.dn[n]) / (ind.bb.up[n] - ind.bb.dn[n]);
-    let s = `布林通道寬度 ${absPct(bw(n))}，在近半年屬於${p <= 0.2 ? '偏窄' : p >= 0.8 ? '偏寬' : '中等'}的水準（第 ${Math.round(p * 100)} 百分位）`;
-    if (p <= 0.2) s += '，波動收斂，通常醞釀較大的方向性變動';
+    let s = `布林通道寬度 ${B(absPct(bw(n)))}，在近半年屬於${p <= 0.2 ? W('偏窄') : p >= 0.8 ? W('偏寬') : '中等'}的水準（第 ${Math.round(p * 100)} 百分位）`;
+    if (p <= 0.2) s += `，${W('波動收斂，通常醞釀較大的方向性變動')}`;
     if (p >= 0.8) s += '，波動放大';
-    s += `。股價位於通道 ${Math.round(pos * 100)}% 的位置`;
-    s += pos >= 1 ? `，已突破上軌 ${fmt(ind.bb.up[n])}` : pos <= 0 ? `，已跌破下軌 ${fmt(ind.bb.dn[n])}` : pos >= 0.8 ? `，接近上軌 ${fmt(ind.bb.up[n])}` : pos <= 0.2 ? `，接近下軌 ${fmt(ind.bb.dn[n])}` : '';
+    s += `。股價位於通道 ${B(`${Math.round(pos * 100)}%`)} 的位置`;
+    if (pos >= 1) s += `，${U('已突破上軌')} ${B(fmt(ind.bb.up[n]))}`;
+    else if (pos <= 0) s += `，${D('已跌破下軌')} ${B(fmt(ind.bb.dn[n]))}`;
+    else if (pos >= 0.8) s += `，${W('接近上軌')} ${B(fmt(ind.bb.up[n]))}`;
+    else if (pos <= 0.2) s += `，${W('接近下軌')} ${B(fmt(ind.bb.dn[n]))}`;
     s += '。';
-    sections.push({ key: 'volatility', title: '波動', text: s });
+    push('volatility', '波動', s, 0);
   }
 
   // 關鍵價位
   {
     const r1 = lv.resistances[0], s1 = lv.supports[0];
-    let s = r1 ? `上方壓力 ${lv.resistances.map(levelText).join('、')}，最近一道距現價 ${absPct(r1.price / c - 1)}。` : `股價已在近半年波段高點之上，上方沒有明顯的前波壓力，一年高點為 ${fmt(lv.yearHigh)}。`;
-    s += s1 ? ` 下方支撐 ${lv.supports.map(levelText).join('、')}，最近一道距現價 ${absPct(1 - s1.price / c)}。` : ' 下方沒有明顯的前波支撐。';
-    sections.push({ key: 'levels', title: '關鍵價位', text: s });
+    let s = r1
+      ? `上方${D('壓力')} ${lv.resistances.map(levelText).join('、')}，最近一道距現價 ${B(absPct(r1.price / c - 1))}。`
+      : `股價已在近半年波段高點之上，${U('上方沒有明顯的前波壓力')}，一年高點為 ${B(fmt(lv.yearHigh))}。`;
+    s += s1
+      ? ` 下方${U('支撐')} ${lv.supports.map(levelText).join('、')}，最近一道距現價 ${B(absPct(1 - s1.price / c))}。`
+      : ` ${D('下方沒有明顯的前波支撐')}。`;
+    push('levels', '關鍵價位', s, 0);
   }
 
   // 觀察重點（條件句，不下結論）
@@ -190,11 +226,11 @@ export function analyze(bars, ind, fmt = (v) => v.toFixed(2)) {
     const r1 = lv.resistances.find((l) => l.kind === 'pivot') ?? lv.resistances[0];
     const s1 = lv.supports[0];
     const parts = [];
-    if (r1) parts.push(`若收盤站上 ${fmt(r1.price)} 且成交量放大，代表突破${r1.kind === 'ma' ? r1.name : '前波壓力'}`);
-    if (s1) parts.push(`若跌破 ${fmt(s1.price)}${s1.kind === 'ma' ? `（${s1.name}）` : ''}，短線結構轉弱，下一道支撐在 ${lv.supports[1] ? fmt(lv.supports[1].price) : '更低的位置'}`);
-    if (ind.rsi[n] >= 70 || ind.kd.K[n] >= 80) parts.push('指標在高檔，短線拉回整理的機會較高，可留意是否守住月線');
-    if (ind.rsi[n] <= 30 || ind.kd.K[n] <= 20) parts.push('指標在低檔，可留意是否出現止跌的長下影線或量縮');
-    sections.push({ key: 'watch', title: '觀察重點', text: parts.length ? parts.join('；') + '。' : '目前沒有明確的突破或跌破價位可供觀察。' });
+    if (r1) parts.push(`若收盤${U(`站上 ${B(fmt(r1.price))}`)} 且成交量放大，代表突破${r1.kind === 'ma' ? r1.name : '前波壓力'}`);
+    if (s1) parts.push(`若${D(`跌破 ${B(fmt(s1.price))}`)}${s1.kind === 'ma' ? `（${s1.name}）` : ''}，短線結構轉弱，下一道支撐在 ${lv.supports[1] ? B(fmt(lv.supports[1].price)) : '更低的位置'}`);
+    if (ind.rsi[n] >= 70 || ind.kd.K[n] >= 80) parts.push(`${W('指標在高檔')}，短線拉回整理的機會較高，可留意是否守住月線`);
+    if (ind.rsi[n] <= 30 || ind.kd.K[n] <= 20) parts.push(`${W('指標在低檔')}，可留意是否出現止跌的長下影線或量縮`);
+    push('watch', '觀察重點', parts.length ? parts.join('；') + '。' : '目前沒有明確的突破或跌破價位可供觀察。', 0);
   }
 
   return { levels: lv, sections };
