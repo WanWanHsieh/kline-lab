@@ -21,10 +21,10 @@ function streak(list, key) {
   return n * s;
 }
 
-// 每一條：{ side: 'pos'|'neg'|'evt', tag, text, short? }；short 用在開頭的摘要句
+// 每一條：{ side: 'pos'|'neg'|'evt', tag, text, short?, dir? }；short 用在開頭的摘要句，dir 是事件的多空方向（1／-1）
 export function buildPoints(ctx) {
   const out = [];
-  const add = (side, tag, text, short) => out.push({ side, tag, text, short });
+  const add = (side, tag, text, short, dir) => out.push({ side, tag, text, short, dir });
   const { quote: q, bars = [], ind } = ctx;
   const n = bars.length - 1;
 
@@ -41,7 +41,7 @@ export function buildPoints(ctx) {
     if (fin(vr) && vr >= 2) add('evt', '量能', `今日成交量是 20 日均量的 ${vr.toFixed(1)} 倍${q?.marketState === 'open' ? '（盤中累計）' : ''}`);
   }
   if (q && fin(q.changePct) && Math.abs(q.changePct) >= 0.05) {
-    add('evt', '股價', `今日${q.changePct > 0 ? '大漲' : '大跌'} ${pct(q.changePct, 2)}${fin(q.limitUp) && q.price >= q.limitUp ? '，觸及漲停' : fin(q.limitDown) && q.price <= q.limitDown ? '，觸及跌停' : ''}`);
+    add('evt', '股價', `今日${q.changePct > 0 ? '大漲' : '大跌'} ${pct(q.changePct, 2)}${fin(q.limitUp) && q.price >= q.limitUp ? '，觸及漲停' : fin(q.limitDown) && q.price <= q.limitDown ? '，觸及跌停' : ''}`, null, Math.sign(q.changePct));
   }
 
   /* 評價 */
@@ -155,15 +155,16 @@ export function renderSummary(ctx) {
   }
   const pts = buildPoints(ctx);
   const by = (side) => pts.filter((p) => p.side === side);
-  const li = (list, empty) => list.map((p) => `<li><span class="stag">${p.tag}</span><span>${esc(p.text)}</span></li>`).join('') || `<li class="none">${empty}</li>`;
+  const cls = (p) => (p.side === 'pos' || p.dir > 0 ? 'bull' : p.side === 'neg' || p.dir < 0 ? 'bear' : '');
+  const li = (list, empty) => list.map((p) => `<li class="${cls(p)}"><span class="stag">${p.tag}</span><span>${esc(p.text)}</span></li>`).join('') || `<li class="none">${empty}</li>`;
 
   const state = { open: '盤中', pre: '盤前', closed: '收盤' }[q.marketState] ?? '';
   const trend = pts.find((p) => p.tag === '技術' && /排列|季線/.test(p.text));
   const valn = pts.find((p) => p.tag === '評價');
   const revn = pts.find((p) => p.tag === '營收');
-  const bits = [trend, valn, revn].filter(Boolean).map((p) => p.short ?? p.text);
+  const bits = [trend, valn, revn].filter(Boolean).map((p) => `<span class="${cls(p)}">${esc(p.short ?? p.text)}</span>`);
   $('#sumHead').innerHTML = `<b>${esc(q.name)}</b> ${state} <b class="${q.change > 0 ? 'up' : q.change < 0 ? 'down' : 'flat'}">${q.price?.toLocaleString('en-US')}（${pct(q.changePct, 2)}）</b>`
-    + (bits.length ? `：${esc(bits.join('；'))}。` : '。');
+    + (bits.length ? `：${bits.join('；')}。` : '。');
 
   const pos = by('pos'), neg = by('neg'), evt = by('evt');
   $('#sumPosN').textContent = pos.length ? `${pos.length} 項` : '';

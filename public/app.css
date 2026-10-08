@@ -223,7 +223,10 @@ ol.conf{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .sum-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 20px}
 @media (max-width:900px){.sum-grid{grid-template-columns:minmax(0,1fr)}}
 .sum-col{border-top:3px solid var(--line);padding-top:8px;min-width:0}
-.sum-col.pos{border-top-color:var(--up)} .sum-col.neg{border-top-color:var(--warn)} .sum-col.evt{border-top-color:var(--accent)}
+.sum-col.pos{border-top-color:var(--up)} .sum-col.neg{border-top-color:var(--down)} .sum-col.evt{border-top-color:var(--accent)}
+.sum-col.pos h3{color:var(--up)} .sum-col.neg h3{color:var(--down)}
+/* 只有前面的來源標籤上色：多頭紅、空頭綠（--up／--down 會跟著紅漲綠跌設定切換） */
+.sum-col li.bull .stag{border-color:var(--up);color:var(--up)} .sum-col li.bear .stag{border-color:var(--down);color:var(--down)}
 .sum-col h3{margin:0 0 6px;font-size:13px;color:var(--muted);font-weight:500;letter-spacing:.08em}
 .sum-col h3 small{font-weight:400;letter-spacing:0;margin-left:4px}
 .sum-col ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
