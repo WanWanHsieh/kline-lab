@@ -165,3 +165,11 @@ export function relativeReturn(bars, idxBars, k) {
   const stock = bars[n].close / bars[n - k].close - 1, index = x1 / x0 - 1;
   return { stock, index, rel: stock - index };
 }
+
+// 五檔委買委賣力道：合計掛單量、買方占比、買賣比
+export function bookPressure(bids = [], asks = []) {
+  const sum = (l) => l.reduce((a, x) => a + (Number.isFinite(x.volume) ? x.volume : 0), 0);
+  const bid = sum(bids), ask = sum(asks);
+  if (!bid && !ask) return null;
+  return { bid, ask, buyShare: bid / (bid + ask), ratio: ask ? bid / ask : null };
+}

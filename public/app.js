@@ -1,4 +1,4 @@
-import { compute, crossed, mergeLive, relativeSeries, relativeReturn } from './indicators.js';
+import { compute, crossed, mergeLive, relativeSeries, relativeReturn, bookPressure } from './indicators.js';
 import { renderFundamentals, resetFundamentals } from './fundamentals.js';
 import { renderChips, resetChips } from './chips.js';
 import { renderNews, resetNews, sentimentReliable } from './news.js';
@@ -553,6 +553,15 @@ function renderQuote() {
       h += `<tr><td class="bv" style="--w:${b ? (b.volume / max * 100).toFixed(0) : 0}%"><span>${b ? fv(b.volume) : ''}</span></td><td class="bp">${b ? fp(b.price, q.price, tw) : ''}</td><td class="ap">${a ? fp(a.price, q.price, tw) : ''}</td><td class="av" style="--w:${a ? (a.volume / max * 100).toFixed(0) : 0}%"><span>${a ? fv(a.volume) : ''}</span></td></tr>`;
     }
     $('#bookBody').innerHTML = h;
+    // 委買委賣力道：五檔掛單合計比較（掛單可撤，不等於成交）
+    const bp = bookPressure(q.bids, q.asks);
+    if (bp) {
+      const side = bp.buyShare >= 0.6 ? '<b class="up">買方掛單較多</b>' : bp.buyShare <= 0.4 ? '<b class="down">賣方掛單較多</b>' : '買賣掛單相當';
+      $('#bookSum').innerHTML = `<div class="bp-bar" aria-hidden="true"><i class="b" style="flex:${bp.bid}"></i><i class="a" style="flex:${bp.ask}"></i></div>`
+        + `<div class="bp-txt">委買 <b>${fv(bp.bid)}</b> 張・委賣 <b>${fv(bp.ask)}</b> 張，${side}${bp.ratio != null ? `（買賣比 ${bp.ratio.toFixed(2)}）` : ''}<span class="bp-note">掛單可隨時撤單，不等於成交，僅供參考</span></div>`;
+    } else {
+      $('#bookSum').innerHTML = '';
+    }
   }
 }
 

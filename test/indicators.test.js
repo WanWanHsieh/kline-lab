@@ -74,3 +74,14 @@ test('relativeSeries 與 relativeReturn', async () => {
   assert.ok(Math.abs(r.rel - 0.2) < 1e-12);
   assert.equal(relativeReturn(bars, [], 2), null);
 });
+
+test('bookPressure 計算委買委賣合計與比例', async () => {
+  const { bookPressure } = await import('../public/indicators.js');
+  const r = bookPressure([{ volume: 300 }, { volume: 100 }], [{ volume: 100 }, { volume: null }]);
+  assert.equal(r.bid, 400);
+  assert.equal(r.ask, 100);
+  assert.equal(r.buyShare, 0.8);
+  assert.equal(r.ratio, 4);
+  assert.equal(bookPressure([], []), null);
+  assert.equal(bookPressure([{ volume: 5 }], []).ratio, null); // 沒有委賣時不算比值
+});

@@ -102,6 +102,11 @@ button{cursor:pointer}
 .book td.av::before{left:0;background:var(--down)}
 .book td.av{text-align:left}
 .book td.bp{color:var(--up)} .book td.ap{color:var(--down)}
+/* 委買委賣力道：紅色委買、綠色委賣（跟著紅漲綠跌設定） */
+.bp{margin-top:8px;display:flex;flex-direction:column;gap:4px}
+.bp-bar{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--line)}
+.bp-bar i{display:block;height:100%} .bp-bar i.b{background:var(--up)} .bp-bar i.a{background:var(--down)}
+.bp-txt{font-size:12px;color:var(--muted)} .bp-txt b{color:var(--ink);font-weight:600} .bp-txt b.up{color:var(--up)} .bp-txt b.down{color:var(--down)} .bp-note{display:block;font-size:11px;opacity:.75}
 
 /* charts */
 .grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;align-items:start}
