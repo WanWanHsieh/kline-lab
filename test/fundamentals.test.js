@@ -137,3 +137,19 @@ test('buildBalance 計算負債比、流動比率與近四季 ROE', () => {
   assert.equal(L.currentRatio, 2);
   assert.equal(L.roe, 120 / ((600 + 500) / 2));
 });
+
+test('FinMind 回 402 後暫停呼叫，並沿用上次成功的資料', async () => {
+  const { loadTwInstitutional } = await import('../lib/fundamentals.js');
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  try {
+    globalThis.fetch = async () => { calls++; return new Response('{"msg":"limit"}', { status: 402 }); };
+    const a = await loadTwInstitutional('9999');
+    assert.match(a.error, /額度已用完/);
+    const b = await loadTwInstitutional('9998');
+    assert.match(b.error, /額度已用完/);
+    assert.equal(calls, 1); // 第二次沒有再打 FinMind
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
