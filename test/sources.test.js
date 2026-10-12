@@ -63,7 +63,8 @@ test('fetchIndices 第一次失敗時重試，仍失敗則回傳上次成功的�
   let calls = 0;
   try {
     // 第一次逾時、第二次成功
-    globalThis.fetch = async () => { calls++; if (calls === 1) throw new Error('timeout'); return new Response(ok); };
+    // 期交所（台指期）一律失敗，確認不會影響指數
+    globalThis.fetch = async (url) => { if (String(url).includes('taifex')) throw new Error('down'); calls++; if (calls === 1) throw new Error('timeout'); return new Response(ok); };
     const a = await fetchIndices();
     assert.equal(calls, 2);
     assert.equal(a[0].price, 100);
@@ -98,4 +99,20 @@ test('searchTwList 依代號、名稱排序，一般股票排在 ETF 前', async
   assert.deepEqual(searchTwList(list, '233').map((x) => x.symbol), ['2330']);
   assert.deepEqual(searchTwList(list, '2').map((x) => x.symbol).slice(0, 3), ['2301', '2330', '2449']); // 代號查詢照代號順序
   assert.deepEqual(searchTwList(list, 'ㄊㄞˊ'), []);
+});
+
+test('parseTaifex 取台指期近月，夜盤未開時回傳 null', async () => {
+  const { parseTaifex } = await import('../lib/sources.js');
+  const list = [
+    { SymbolID: 'TXF-S', CLastPrice: '49301.96', CRefPrice: '49313.44' },
+    { SymbolID: 'TXFJ6-F', DispCName: '臺指期106', CLastPrice: '49309.00', CRefPrice: '49357.00', CDate: '20261012', CTime: '134459' },
+    { SymbolID: 'TXFK6-F', CLastPrice: '49400.00', CRefPrice: '49450.00' },
+  ];
+  const q = parseTaifex(list, false);
+  assert.equal(q.name, '台指期');
+  assert.equal(q.price, 49309);
+  assert.equal(q.change, -48);
+  assert.equal(q.time, '13:44:59');
+  assert.equal(parseTaifex([{ SymbolID: 'TXFJ6-M', CLastPrice: '', CRefPrice: '49345.00' }], true), null);
+  assert.equal(parseTaifex([{ SymbolID: 'TXFJ6-M', CLastPrice: '49400', CRefPrice: '49345' }], true).name, '台指期夜盤');
 });

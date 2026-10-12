@@ -600,7 +600,7 @@ function renderTickers() {
 }
 
 function renderIndices(list) {
-  $('#indices').innerHTML = list.map((q) => `<span class="idx"><span class="n">${esc(q.name)}</span><b class="num">${q.price?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) ?? '—'}</b><span class="num ${tone(q.change)}">${arrow(q.change)} ${f2(Math.abs(q.change))} (${pct(q.changePct)})</span></span>`).join('');
+  $('#indices').innerHTML = list.map((q) => { const d = q.exchange === '期貨' ? 0 : 2; return `<span class="idx"${q.contract ? ` title="${esc(q.contract)}・${esc(q.date || '')} ${esc(q.time || '')}"` : ''}><span class="n">${esc(q.name)}</span><b class="num">${q.price?.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) ?? '—'}</b><span class="num ${tone(q.change)}">${arrow(q.change)} ${q.change == null ? '—' : d ? f2(Math.abs(q.change)) : Math.abs(q.change).toFixed(0)} (${pct(q.changePct)})</span></span>`; }).join('');
 }
 
 function renderStatus() {
