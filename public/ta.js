@@ -108,13 +108,16 @@ export function analyze(bars, ind, fmt = (v) => v.toFixed(2)) {
   // 趨勢
   {
     let score = 0;
-    const above = [m5, m20, m60].filter((m) => c > m).length;
+    // 直接列出站上、跌破哪幾條，避免「站上 2 條均線（5、20、60 日）」被誤讀成三條都站上
+    const ma = [[5, m5], [20, m20], [60, m60]];
+    const up = ma.filter(([, m]) => c > m).map(([d]) => d), dn = ma.filter(([, m]) => c <= m).map(([d]) => d);
+    const maPos = [up.length && `站上 ${B(up.join('、'))} 日均線`, dn.length && `在 ${B(dn.join('、'))} 日均線之下`].filter(Boolean).join('，');
     const slope20 = (m20 - ind.ma20[n - 5]) / ind.ma20[n - 5];
     let t;
     if (m5 > m20 && m20 > m60) { t = `均線呈${U('多頭排列')}（5 日 > 20 日 > 60 日），中期趨勢向上`; score += 2; }
     else if (m5 < m20 && m20 < m60) { t = `均線呈${D('空頭排列')}（5 日 < 20 日 < 60 日），中期趨勢向下`; score -= 2; }
     else t = '均線糾結、排列不一致，趨勢方向還不明確';
-    let s = `收盤 ${B(fmt(c))}，站上 ${B(above)} 條均線（5、20、60 日）；${t}。`;
+    let s = `收盤 ${B(fmt(c))}，${maPos}；${t}。`;
     const dir = slope20 > 0.002 ? U('上升') : slope20 < -0.002 ? D('下降') : '持平';
     s += `月線（${B(fmt(m20))}）近 5 日${dir} ${absPct(slope20)}`;
     if (c >= m60) s += `，股價在季線（${B(fmt(m60))}）之上。`;

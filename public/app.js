@@ -515,6 +515,7 @@ function renderQuote() {
     $('#qName').textContent = state.symbol || '—';
     $('#qMeta').textContent = '讀取報價中…';
     $('#qLast').textContent = '—'; $('#qChg').textContent = ''; $('#qGrid').innerHTML = ''; $('#book').hidden = true;
+    $('#jumpPx').textContent = '';
     return;
   }
   const t = tone(q.change), tw = q.market === 'TW';
@@ -531,6 +532,7 @@ function renderQuote() {
   lastPrice = { symbol: q.symbol, price: q.price };
   $('#qChg').textContent = `${arrow(q.change)} ${fp(Math.abs(q.change), q.price, tw)}  ${pct(q.changePct)}`;
   $('#qChg').className = `chg num ${t}`;
+  $('#jumpPx').innerHTML = `<b>${esc(q.name)}</b> <span class="${t}">${fp(q.price, q.price, tw)} ${pct(q.changePct)}</span>`;
 
   const rel = (v) => (fin(v) && fin(q.prevClose) ? tone(v - q.prevClose) : '');
   const rows = [
@@ -858,6 +860,23 @@ function showPanel(name) {
 }
 $('#secTabs').addEventListener('click', (e) => { const t = e.target.closest('[role=tab]'); if (t) showPanel(t.dataset.p); });
 showPanel(['company', 'fund', 'chips', 'long'].includes(store.get('kl-panel')) ? store.get('kl-panel') : 'company');
+
+// 快速跳轉列：下方分頁的按鈕會先切到該頁再捲過去
+$('#jump').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-go]');
+  if (!b) return;
+  if (b.dataset.p) showPanel(b.dataset.p);
+  const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  document.getElementById(b.dataset.go).scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
+});
+// 報價卡整張捲到畫面上方之後，跳轉列左邊顯示股名與現價（捲動時每個畫面更新最多檢查一次）
+let jumpTick = false;
+function checkJump() {
+  jumpTick = false;
+  $('#jump').classList.toggle('stuck', $('.card.quote').getBoundingClientRect().bottom < 0);
+}
+addEventListener('scroll', () => { if (!jumpTick) { jumpTick = true; requestAnimationFrame(checkJump); } }, { passive: true });
+checkJump();
 
 // 自選股總覽表：展開才載入，記住展開狀態
 function setOvOpen(on) {

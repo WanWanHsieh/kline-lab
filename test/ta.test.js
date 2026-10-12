@@ -70,3 +70,17 @@ test('analyze 產生各段文章，資料不足時回傳 null', () => {
   assert.ok(!/<[^>]+>/.test(r.sections[0].text));
   assert.equal(analyze(up.slice(0, 50), compute(up.slice(0, 50))), null);
 });
+
+test('趨勢段落直接列出站上與位於其下的均線', async () => {
+  const { analyze } = await import('../public/ta.js');
+  // 先漲後小跌：收盤站上 20、60 日均線，但在 5 日均線之下
+  const bars = [];
+  for (let i = 0; i < 120; i++) {
+    const c = i < 118 ? 100 + i : 217 - (i - 117) * 2;
+    bars.push({ time: `2026-01-${String(i).padStart(3, '0')}`, open: c, high: c + 1, low: c - 1, close: c, volume: 1000 });
+  }
+  const { compute } = await import('../public/indicators.js');
+  const r = analyze(bars, compute(bars));
+  const trend = r.sections.find((s) => s.key === 'trend').text;
+  assert.match(trend, /站上 20、60 日均線，在 5 日均線之下/);
+});
