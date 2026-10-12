@@ -89,6 +89,13 @@ button{cursor:pointer}
 .q-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:10px 24px}
 .q-id{min-width:0}
 .q-id .name{font-size:20px;font-weight:700;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+/* 處置／注意／除權息標記 */
+.q-flags{display:inline-flex;gap:6px;flex-wrap:wrap}
+.q-flags:empty{display:none}
+.q-flag{font-size:12px;font-weight:600;border-radius:4px;padding:1px 7px;border:1px solid var(--line);color:var(--muted);cursor:help}
+.q-flag.risk{border-color:var(--warn);background:var(--warn);color:#fff}
+.q-flag.warn{border-color:var(--warn);color:var(--warn)}
+.q-flag.info{border-color:var(--accent);color:var(--accent)}
 .q-id .meta{color:var(--muted);font-size:12px}
 .star{border:1px solid var(--line);background:transparent;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:500;color:var(--muted)}
 .star[aria-pressed="true"]{border-color:var(--warn);color:var(--warn)}
@@ -308,6 +315,18 @@ dialog.auth .f-note{margin:0 0 14px}
 .jump-links button:hover{border-color:var(--accent);color:var(--accent)}
 .jump-to{scroll-margin-top:56px}
 @media (max-width:600px){.jump{gap:8px}.jump-px{font-size:12px}.jump-links button{padding:5px 10px}}
+/* 觀察筆記 */
+.note-form{display:flex;gap:8px;align-items:flex-end}
+.note-form textarea{flex:1;min-width:0;font:inherit;font-size:16px;line-height:1.5;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);resize:vertical}
+.note-list{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.note-list li{border-left:3px solid var(--accent);padding:2px 0 2px 10px}
+.note-list li.note-empty{border:0;padding:0;color:var(--muted);font-size:13px}
+.note-meta{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
+.note-body{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+.note-del{border:0;background:transparent;color:var(--muted);font-size:12px;cursor:pointer;padding:0 2px;flex:none}
+.note-del:hover{color:var(--warn)}
+#noteMore{margin-top:10px}
+.notes .fund-head{flex-wrap:wrap} #notesWhere{white-space:normal}
 .sec-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;margin-top:4px}
 .sec-tabs button{flex:none;border:0;background:transparent;padding:10px 16px;font-size:14px;color:var(--muted);border-bottom:3px solid transparent;margin-bottom:-1px;white-space:nowrap}
 .sec-tabs button[aria-selected="true"]{color:var(--ink);font-weight:700;border-bottom-color:var(--accent)}

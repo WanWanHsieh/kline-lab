@@ -188,6 +188,58 @@ function renderMargin(ctx) {
   sum.innerHTML = h;
 }
 
+/* ---------- 外資持股比例、借券賣出餘額 ---------- */
+function renderHolding(ctx) {
+  const h = ctx.chips?.holding, b = ctx.chips?.sbl, sum = $('#holdSum'), el = $('#holdChart'), legend = $('#holdLegend');
+  $('#holdAsOf').textContent = '';
+  // 借券賣出餘額一直是 0（多數中小型股）就不畫、只寫一句
+  const hr = h?.data || [], sbl = b?.data || [], sr = sbl.some((r) => r.balance > 0) ? sbl : [];
+  if (!hr.length && !sbl.length) {
+    legend.innerHTML = '';
+    return showError({ sum, chart: el }, h?.error || b?.error || '沒有外資持股與借券資料');
+  }
+  const parts = [];
+  let last = null;
+  if (hr.length) {
+    const L = hr.at(-1), P = hr.at(-21) ?? hr[0], d = L.ratio - P.ratio;
+    last = L.date;
+    parts.push(`外資持股比例 <b>${L.ratio.toFixed(2)}%</b>，近 20 個交易日 <span class="${tone(d)}">${d >= 0 ? '+' : ''}${d.toFixed(2)}</span> 個百分點`
+      + (d >= 1 ? '，外資持續加碼' : d <= -1 ? '，外資持續減碼' : ''));
+  }
+  if (sr.length) {
+    const L = sr.at(-1), P = sr.at(-21) ?? sr[0];
+    last = last && last > L.date ? last : L.date;
+    const chg = P.balance ? L.balance / P.balance - 1 : null;
+    const vols = (ctx.bars || []).slice(-20).map((x) => x.volume).filter(fin);
+    const avg = vols.length ? vols.reduce((a, v) => a + v, 0) / vols.length : null;
+    let t = `借券賣出餘額 <b>${fv(L.balance)} 張</b>，近 20 個交易日 ${tpct(chg)}`;
+    if (fin(avg) && avg > 0) t += `，約等於 ${(L.balance / avg).toFixed(1)} 天的平均成交量`;
+    parts.push(t);
+  } else if (sbl.length) {
+    parts.push('近期沒有借券賣出餘額');
+    last = last ?? sbl.at(-1).date;
+  }
+  $('#holdAsOf').textContent = asOfText(hr.length ? h : b, last);
+  sum.innerHTML = parts.join('；') + '。';
+
+  el.hidden = false;
+  const p = ctx.palette(), opts = ctx.chartOpts();
+  // 外資持股比例在右軸、借券賣出餘額在左軸
+  const ch = chart('holdChart', { ...opts, leftPriceScale: { visible: sr.length > 0, borderColor: p.line } });
+  if (sr.length) {
+    add(ch, 'Histogram', { priceScaleId: 'left', color: alpha(p.down, '66'), priceLineVisible: false, lastValueVisible: false, priceFormat: { type: 'volume' } })
+      .setData(sr.map((r) => ({ time: r.date, value: r.balance })));
+  }
+  if (hr.length) {
+    add(ch, 'Line', { color: p.accent, lineWidth: 2, priceLineVisible: false, priceFormat: { type: 'price', precision: 2, minMove: 0.01 } })
+      .setData(hr.map((r) => ({ time: r.date, value: r.ratio })));
+  }
+  ch.c.timeScale().fitContent();
+  legend.innerHTML = (hr.length ? `<span><i style="background:${p.accent}"></i>外資持股比例 %（右軸）</span>` : '')
+    + (sr.length ? `<span><i style="background:${alpha(p.down, '66')}"></i>借券賣出餘額 張（左軸）</span>` : '');
+}
+const alpha = (c, a) => (/^#[0-9a-f]{6}$/i.test(c) ? c + a : c);
+
 /* ---------- 本益比河流圖 ---------- */
 function renderRiver(ctx) {
   const res = ctx.chips?.river, sum = $('#riverSum'), el = $('#riverChart'), legend = $('#riverLegend');
@@ -269,9 +321,10 @@ export function renderChips(ctx) {
     bound = true;
   }
   if (!ctx.chips) {
-    ['#valSum', '#instSum', '#marginSum'].forEach((s) => { $(s).textContent = ctx.error || '載入中…'; });
+    ['#valSum', '#instSum', '#marginSum', '#holdSum'].forEach((s) => { $(s).textContent = ctx.error || '載入中…'; });
+    $('#holdLegend').innerHTML = '';
     $('#valTiles').innerHTML = ''; $('#instTable').innerHTML = '';
-    ['valChart', 'instChart', 'riverChart'].forEach(clearChart);
+    ['valChart', 'instChart', 'riverChart', 'holdChart'].forEach(clearChart);
     $('#riverSum').textContent = ctx.error || '載入中…'; $('#riverLegend').innerHTML = '';
     $('#chipsSrc').textContent = '';
     return;
@@ -280,5 +333,6 @@ export function renderChips(ctx) {
   renderValuation(ctx);
   renderInstitutional(ctx);
   renderMargin(ctx);
+  renderHolding(ctx);
   renderRiver(ctx);
 }

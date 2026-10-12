@@ -153,3 +153,11 @@ test('FinMind 回 402 後暫停呼叫，並沿用上次成功的資料', async (
     globalThis.fetch = realFetch;
   }
 });
+
+test('buildHolding / buildSbl 依日期排序，借券餘額換算成張', async () => {
+  const { buildHolding, buildSbl } = await import('../lib/fundamentals.js');
+  assert.deepEqual(buildHolding([{ date: '2026-10-08', ForeignInvestmentSharesRatio: 69.14 }, { date: '2026-10-07', ForeignInvestmentSharesRatio: 69.19 }, { date: '2026-10-06' }]),
+    [{ date: '2026-10-07', ratio: 69.19 }, { date: '2026-10-08', ratio: 69.14 }]);
+  assert.deepEqual(buildSbl([{ date: '2026-10-08', SBLShortSalesCurrentDayBalance: 11985514, SBLShortSalesPreviousDayBalance: 12232514 }]),
+    [{ date: '2026-10-08', balance: 11985.514, change: -247 }]);
+});

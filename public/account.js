@@ -16,6 +16,7 @@ export function mergeWatch(...lists) {
 }
 
 let client = null, user = null, onChange = () => {}, saveTimer = null;
+const authListeners = [];
 
 async function loadRemote() {
   const { data, error } = await client.from('watchlists').select('symbols').eq('user_id', user.id).maybeSingle();
@@ -128,6 +129,8 @@ export async function initAccount({ getLocalWatch, onWatchChange }) {
       setTimeout(() => afterSignIn(getLocalWatch()), 0);
     }
     if (!user && prev) onChange(null, 'signout');
+    // 其他模組（觀察筆記）要知道登入狀態改變；同樣延後執行，避免和 auth 鎖互卡
+    if ((user?.id ?? null) !== (prev?.id ?? null)) setTimeout(() => authListeners.forEach((fn) => fn(user)), 0);
   });
   // 登入連結回來時網址會帶 ?code=。必須等 Supabase 用它換到 session（getSession 會等初始化完成）
   // 之後才能清掉網址，太早清掉會讓登入失敗
@@ -157,3 +160,6 @@ export function saveWatch(symbols) {
 }
 
 export const isSignedIn = () => !!user;
+// 已登入時回傳 Supabase client 與使用者，未登入（或網站沒設定登入）回傳 null
+export const cloud = () => (client && user ? { client, user } : null);
+export function onAuth(fn) { authListeners.push(fn); }

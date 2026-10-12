@@ -112,6 +112,20 @@ export function buildPoints(ctx) {
     const pxChg = close(L.date) && close(P.date) ? close(L.date) / close(P.date) - 1 : null;
     if (mChg >= 0.1 && fin(pxChg) && pxChg < 0) add('neg', '籌碼', `近 20 日融資增加 ${pct(mChg)}，但股價下跌 ${pct(-pxChg).slice(1)}`);
   }
+  // 外資持股比例：近 20 個交易日變動 1 個百分點以上才提
+  const hd = ctx.chips?.holding?.data ?? [];
+  if (hd.length >= 21) {
+    const L = hd.at(-1), P = hd.at(-21), d = L.ratio - P.ratio;
+    if (Math.abs(d) >= 1) add(d > 0 ? 'pos' : 'neg', '籌碼', `外資持股比例近 20 日${d > 0 ? '增加' : '減少'} ${Math.abs(d).toFixed(2)} 個百分點（${P.ratio.toFixed(2)}% → ${L.ratio.toFixed(2)}%）`);
+  }
+  // 借券賣出餘額：近 20 日增加 30% 以上，且餘額超過 1 天的平均成交量才提
+  const sd = ctx.chips?.sbl?.data ?? [];
+  if (sd.length >= 21) {
+    const L = sd.at(-1), P = sd.at(-21), chg = P.balance ? L.balance / P.balance - 1 : null;
+    const vols = bars.slice(-20).map((b) => b.volume).filter(fin);
+    const avg = vols.length ? vols.reduce((a, v) => a + v, 0) / vols.length : 0;
+    if (fin(chg) && chg >= 0.3 && avg > 0 && L.balance >= avg) add('neg', '籌碼', `借券賣出餘額近 20 日增加 ${pct(chg)}，達 ${fv(L.balance)} 張（約 ${(L.balance / avg).toFixed(1)} 天的平均成交量）`);
+  }
 
   /* 新聞 */
   // 只有 Claude 判讀的新聞多空才列入；關鍵字規則誤判多，不列
@@ -144,6 +158,12 @@ export function buildPoints(ctx) {
 
   /* 近期事件 */
   const today = taipeiToday();
+  // 處置、注意、除權息、停資停券（證交所／櫃買中心公告）
+  for (const e of ctx.events ?? []) {
+    const d = daysBetween(today, e.date);
+    const when = e.kind === 'exdiv' ? (d === 0 ? '（今天）' : d > 0 ? `（還有 ${d} 天）` : '') : '';
+    add('evt', e.label, `${e.title === e.label ? '' : `${e.title}：`}${e.text}${when}`);
+  }
   const next = (ctx.fund?.conferences?.data ?? []).filter((c) => c.date >= today).at(-1);
   if (next) {
     const d = daysBetween(today, next.date);

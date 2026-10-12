@@ -8,13 +8,14 @@ import { renderProfile } from './profile.js';
 import { analyze } from './ta.js';
 import { renderOverview } from './overview.js';
 import { initAccount, saveWatch, mergeWatch } from './account.js';
+import { initNotes, loadNotes } from './notes.js';
 
 // 綜合評語用到所有區塊的資料，任何一塊更新（含即時報價）都重算
 function refreshSummary() {
   renderSummary({
     symbol: state.symbol, quote: state.quotes.get(state.symbol), bars: state.bars, ind: state.ind,
     chips: state.chips, fund: state.fund, news: state.news, longterm: state.longterm,
-    benchBars: state.bench.bars, benchName: state.bench.sym ? benchName() : null, sector: state.sector,
+    benchBars: state.bench.bars, benchName: state.bench.sym ? benchName() : null, sector: state.sector, events: state.events?.events,
   });
 }
 
@@ -690,6 +691,23 @@ function renderNewsNow() {
 }
 
 // 產業比較：個股 vs 類股指數 vs 加權指數。只有台股一般股票有；抓不到就整塊不顯示
+// 處置股、注意股、除權息、停資停券：名稱旁顯示標記，詳細內容列在綜合評語的近期事件
+async function loadEvents(sym, seq) {
+  try {
+    const r = await api(`/api/events?symbol=${encodeURIComponent(sym)}`);
+    if (seq !== state.loadSeq) return;
+    state.events = r;
+  } catch { return; }
+  renderFlags();
+  refreshSummary();
+}
+function renderFlags() {
+  const ev = state.events?.events ?? [];
+  const seen = new Set();
+  $('#qFlags').innerHTML = ev.filter((e) => !seen.has(e.label) && seen.add(e.label))
+    .map((e) => `<span class="q-flag ${e.level}" title="${esc(e.text)}">${esc(e.title)}</span>`).join('');
+}
+
 async function loadSector(sym, seq) {
   $('#sectorBlock').hidden = true;
   if (!isTwSym(sym)) return;
@@ -811,7 +829,7 @@ async function selectSymbol(sym) {
   ta = null; // 避免切換股票時短暫畫出上一檔的支撐壓力
   state.bars = []; state.ind = null; state.hist = null; state.intra = null; lastPrice = null;
   $('#alertForm').hidden = true; $('#alertBtn').setAttribute('aria-expanded', false);
-  state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null; state.news = null; state.newsErr = null; state.longterm = null; state.longtermErr = null; state.profile = null; state.profileErr = null; state.sector = null;
+  state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null; state.news = null; state.newsErr = null; state.longterm = null; state.longtermErr = null; state.profile = null; state.profileErr = null; state.sector = null; state.events = null; renderFlags();
   clear(main, mainReg); clear(sub, subReg);
   showChartMsg('載入中…');
   renderTickers(); renderQuote(); renderLegend(null); renderSignals(); $('#rangeStat').innerHTML = '';
@@ -820,6 +838,8 @@ async function selectSymbol(sym) {
   renderProfile({ profile: null });
   loadProfile(sym, seq);
   loadSector(sym, seq);
+  loadEvents(sym, seq);
+  loadNotes(sym);
   renderLongTermNow();
   loadNews(sym, seq);
   loadLongTerm(sym, seq);
@@ -1256,6 +1276,7 @@ initAccount({
 });
 
 /* ---------- 啟動 ---------- */
+initNotes({ getQuote: () => state.quotes.get(state.symbol), toast });
 applyTheme();
 applySwap();
 const fromHash = decodeURIComponent(location.hash.slice(1));

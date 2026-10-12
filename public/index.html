@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@900&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="app.css?v=20261012x">
+<link rel="stylesheet" href="app.css?v=20261012y">
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -48,7 +48,7 @@
   <section class="card quote" aria-live="polite">
     <div class="q-head">
       <div class="q-id">
-        <div class="name"><span id="qName">—</span><button class="star" id="starBtn" type="button" aria-pressed="false" title="加入自選">☆ 自選</button><button class="star" id="alertBtn" type="button" aria-pressed="false" aria-expanded="false" aria-controls="alertForm">設定提醒</button></div>
+        <div class="name"><span id="qName">—</span><span class="q-flags" id="qFlags"></span><button class="star" id="starBtn" type="button" aria-pressed="false" title="加入自選">☆ 自選</button><button class="star" id="alertBtn" type="button" aria-pressed="false" aria-expanded="false" aria-controls="alertForm">設定提醒</button></div>
         <div class="meta" id="qMeta"></div>
       </div>
       <div class="q-px">
@@ -80,6 +80,7 @@
     <div class="jump-px num" id="jumpPx" aria-hidden="true"></div>
     <div class="jump-links">
       <button type="button" data-go="secSummary">評語</button>
+      <button type="button" data-go="secNotes">筆記</button>
       <button type="button" data-go="secChart">K線</button>
       <button type="button" data-go="secTA">技術</button>
       <button type="button" data-go="secNews" data-p="company">新聞</button>
@@ -101,6 +102,19 @@
       <section class="sum-col evt"><h3>近期事件</h3><ul id="sumEvt"></ul></section>
     </div>
     <p class="f-note">依網站上的技術面、評價、營收財報、法人籌碼、新聞與長期體質資料自動整理，隨即時股價更新。只陳述資料呈現的狀況，偏多和偏空的項目數量不代表漲跌機率，也不是買賣建議；是否投資、投入多少，要依你自己的資金與風險承受度決定。</p>
+  </section>
+
+  <section class="card notes jump-to" id="secNotes" aria-labelledby="notesTitle">
+    <header class="fund-head">
+      <h2 id="notesTitle">觀察筆記</h2>
+      <span class="src" id="notesWhere"></span>
+    </header>
+    <form class="note-form" id="noteForm">
+      <textarea id="noteBody" rows="2" maxlength="1000" aria-label="新增筆記" placeholder="寫下現在觀察的理由或條件，例如：等 10 月營收公布；跌破月線再觀察"></textarea>
+      <button class="btn sm primary" type="submit" id="noteSave">記下來</button>
+    </form>
+    <ul class="note-list" id="noteList"></ul>
+    <button class="btn sm" type="button" id="noteMore" hidden></button>
   </section>
 
   <div class="grid jump-to" id="secChart">
@@ -253,10 +267,19 @@
         <div class="tscroll"><table class="qt num" id="instTable"></table></div>
         <div class="mini-chart" id="instChart"></div>
       </section>
-      <section class="f-block" aria-labelledby="marginTitle">
-        <h3 id="marginTitle">融資融券 <span class="asof" id="marginAsOf"></span></h3>
-        <p class="f-sum" id="marginSum">載入中…</p>
-      </section>
+      <div class="f-block">
+        <section class="f-block" aria-labelledby="marginTitle">
+          <h3 id="marginTitle">融資融券 <span class="asof" id="marginAsOf"></span></h3>
+          <p class="f-sum" id="marginSum">載入中…</p>
+        </section>
+        <section class="f-block" aria-labelledby="holdTitle">
+          <h3 id="holdTitle">外資持股與借券賣出 <span class="asof" id="holdAsOf"></span></h3>
+          <p class="f-sum" id="holdSum">載入中…</p>
+          <div class="mini-chart" id="holdChart"></div>
+          <div class="revlegend" id="holdLegend"></div>
+          <p class="f-note">借券賣出是向別人借股票來賣、之後再買回還券。餘額增加代表看空或避險的部位變多；之後回補時也可能變成買盤。</p>
+        </section>
+      </div>
     </div>
   </section>
   </div>
@@ -357,6 +380,6 @@
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script type="module" src="app.js?v=20261012x"></script>
+<script type="module" src="app.js?v=20261012y"></script>
 </body>
 </html>
