@@ -46,6 +46,12 @@ export function buildPoints(ctx) {
   if (rr && Math.abs(rr.rel) >= 0.1) {
     add(rr.rel > 0 ? 'pos' : 'neg', '強弱', `近 3 個月${rr.rel > 0 ? '強' : '弱'}於${ctx.benchName ?? '大盤'} ${pct(Math.abs(rr.rel)).replace('+', '')}（個股 ${pct(rr.stock)}、大盤 ${pct(rr.index)}）`);
   }
+  // 相對同產業：近 20 日差距 5 個百分點以上才提
+  const sr = ctx.sector?.rows?.find((x) => x.days === 20);
+  if (sr && fin(sr.stock) && fin(sr.sector) && Math.abs(sr.stock - sr.sector) >= 0.05) {
+    const d = sr.stock - sr.sector, idx = ctx.sector.index.replace('類指數', '類股');
+    add(d > 0 ? 'pos' : 'neg', '強弱', `近 20 日${d > 0 ? '強' : '弱'}於${idx} ${pct(Math.abs(d)).replace('+', '')}（個股 ${pct(sr.stock)}、${idx} ${pct(sr.sector)}）`);
+  }
   if (q && fin(q.changePct) && Math.abs(q.changePct) >= 0.05) {
     add('evt', '股價', `今日${q.changePct > 0 ? '大漲' : '大跌'} ${pct(q.changePct, 2)}${fin(q.limitUp) && q.price >= q.limitUp ? '，觸及漲停' : fin(q.limitDown) && q.price <= q.limitDown ? '，觸及跌停' : ''}`, null, Math.sign(q.changePct));
   }

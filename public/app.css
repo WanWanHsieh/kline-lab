@@ -92,6 +92,10 @@ button{cursor:pointer}
 .q-id .meta{color:var(--muted);font-size:12px}
 .star{border:1px solid var(--line);background:transparent;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:500;color:var(--muted)}
 .star[aria-pressed="true"]{border-color:var(--warn);color:var(--warn)}
+/* 到價提醒設定 */
+.alert-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:10px;padding:10px 12px;border:1px dashed var(--line);border-radius:8px;font-size:13px}
+.alert-form input{width:110px;font-size:16px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+.alert-form .f-note{flex-basis:100%}
 .q-px{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
 .q-px .last{font-size:34px;font-weight:500;line-height:1;transition:background-color .6s;border-radius:4px;padding:0 4px}
 .q-px .last.tick-up{background:color-mix(in srgb,var(--up) 18%,transparent)}

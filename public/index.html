@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@900&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="app.css?v=20261012w">
+<link rel="stylesheet" href="app.css?v=20261012x">
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -48,7 +48,7 @@
   <section class="card quote" aria-live="polite">
     <div class="q-head">
       <div class="q-id">
-        <div class="name"><span id="qName">—</span><button class="star" id="starBtn" type="button" aria-pressed="false" title="加入自選">☆ 自選</button></div>
+        <div class="name"><span id="qName">—</span><button class="star" id="starBtn" type="button" aria-pressed="false" title="加入自選">☆ 自選</button><button class="star" id="alertBtn" type="button" aria-pressed="false" aria-expanded="false" aria-controls="alertForm">設定提醒</button></div>
         <div class="meta" id="qMeta"></div>
       </div>
       <div class="q-px">
@@ -56,6 +56,13 @@
         <span class="chg num" id="qChg"></span>
       </div>
     </div>
+    <form class="alert-form" id="alertForm" hidden>
+      <label>漲到 <input type="number" id="alertAbove" inputmode="decimal" step="any" min="0" aria-label="漲到多少以上提醒"> 以上</label>
+      <label>跌到 <input type="number" id="alertBelow" inputmode="decimal" step="any" min="0" aria-label="跌到多少以下提醒"> 以下</label>
+      <button class="btn sm primary" type="submit">儲存</button>
+      <button class="btn sm" type="button" id="alertClear">清除</button>
+      <p class="f-note">只在這台裝置的瀏覽器有效。網頁開著時（切到其他分頁也可以）會持續檢查，到價跳出通知，提醒一次後自動取消；網頁關掉就不會提醒。</p>
+    </form>
     <div class="q-body">
       <dl class="q-grid num" id="qGrid"></dl>
       <div class="book" id="book" hidden>
@@ -179,6 +186,11 @@
       <p class="f-sum" id="pfAbout">載入中…</p>
       <p class="f-note" id="pfBusiness" hidden></p>
       <dl class="pf-facts" id="pfFacts"></dl>
+    </section>
+    <section class="f-block" id="sectorBlock" aria-labelledby="sectorTitle" hidden>
+      <h3 id="sectorTitle">產業比較</h3>
+      <div class="tscroll"><table class="qt num" id="sectorTable"></table></div>
+      <p class="f-note" id="sectorNote"></p>
     </section>
   </section>
 
@@ -345,6 +357,6 @@
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script type="module" src="app.js?v=20261012w"></script>
+<script type="module" src="app.js?v=20261012x"></script>
 </body>
 </html>

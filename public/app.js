@@ -14,7 +14,7 @@ function refreshSummary() {
   renderSummary({
     symbol: state.symbol, quote: state.quotes.get(state.symbol), bars: state.bars, ind: state.ind,
     chips: state.chips, fund: state.fund, news: state.news, longterm: state.longterm,
-    benchBars: state.bench.bars, benchName: state.bench.sym ? benchName() : null,
+    benchBars: state.bench.bars, benchName: state.bench.sym ? benchName() : null, sector: state.sector,
   });
 }
 
@@ -27,6 +27,7 @@ const store = {
 };
 
 const state = {
+  alerts: store.get('kl-alerts', {}), // 到價提醒 {代號: {above, below, name}}，只存在這台裝置
   symbol: null,
   hist: null,        // /api/history 回應
   bars: [],          // 日 K（含盤中即時併入的今日 K 棒）
@@ -511,6 +512,7 @@ function renderQuote() {
   const starred = state.watch.includes(state.symbol);
   $('#starBtn').setAttribute('aria-pressed', starred);
   $('#starBtn').textContent = starred ? '★ 已加入自選' : '☆ 加入自選';
+  renderAlertBtn();
   if (!q) {
     $('#qName').textContent = state.symbol || '—';
     $('#qMeta').textContent = '讀取報價中…';
@@ -687,6 +689,33 @@ function renderNewsNow() {
   renderNews({ news: state.news, error: state.newsErr, profile: state.profile });
 }
 
+// 產業比較：個股 vs 類股指數 vs 加權指數。只有台股一般股票有；抓不到就整塊不顯示
+async function loadSector(sym, seq) {
+  $('#sectorBlock').hidden = true;
+  if (!isTwSym(sym)) return;
+  try {
+    const r = await api(`/api/sector?symbol=${encodeURIComponent(sym)}`);
+    if (seq !== state.loadSeq) return;
+    state.sector = r;
+  } catch { return; }
+  renderSector();
+  refreshSummary();
+}
+function renderSector() {
+  const r = state.sector;
+  if (!r) return;
+  const cell = (v) => (fin(v) ? `<td class="${tone(v)}">${pct(v)}</td>` : '<td>—</td>');
+  const diff = (a, b) => (fin(a) && fin(b) ? a - b : null);
+  const rows = r.rows.filter((x) => fin(x.stock));
+  if (!rows.length) return;
+  const idxName = r.index.replace('類指數', '類股');
+  $('#sectorTable').innerHTML = `<thead><tr><th>期間</th><th>${esc(r.name)}</th><th>${esc(idxName)}</th><th>加權指數</th><th>相對類股</th></tr></thead><tbody>`
+    + rows.map((x) => `<tr><td>近 ${x.days} 日</td>${cell(x.stock)}${cell(x.sector)}${cell(x.market)}${cell(diff(x.stock, x.sector))}</tr>`).join('') + '</tbody>';
+  $('#sectorTitle').textContent = `產業比較・${r.industry}`;
+  $('#sectorNote').textContent = `以 ${r.asOf} 收盤計算，類股指數取自證交所。「相對類股」為正代表同期間漲得比同產業多（或跌得比較少）。${r.note ? r.note + '。' : ''}`;
+  $('#sectorBlock').hidden = false;
+}
+
 async function loadProfile(sym, seq) {
   try {
     const p = await api(`/api/profile?symbol=${encodeURIComponent(sym)}`);
@@ -716,15 +745,37 @@ async function loadNews(sym, seq) {
 
 /* ---------- 比較基準（相對大盤強弱） ---------- */
 const benchSymbol = (sym) => (isTwSym(sym) ? '^TWII' : '^GSPC');
+// 背景預先載入自選股的財報、籌碼、長期資料（FinMind 每次要 2～4 秒）。伺服器有快取，之後切過去幾乎不用等。
+// 等目前這檔載完 8 秒後才開始；一次一檔、每檔間隔 2 秒、最多 8 檔，同一次瀏覽每檔只預載一次
+const prefetched = new Set();
+let prefetchTimer = null;
+function schedulePrefetch() {
+  clearTimeout(prefetchTimer);
+  prefetchTimer = setTimeout(async () => {
+    const list = state.watch.filter((x) => isTwSym(x) && x !== state.symbol && !prefetched.has(x)).slice(0, 8);
+    for (const x of list) {
+      if (document.hidden) break;
+      prefetched.add(x);
+      const e = encodeURIComponent(x);
+      await Promise.allSettled(['fundamentals', 'chips', 'longterm'].map((p) => api(`/api/${p}?symbol=${e}`)));
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }, 8000);
+}
+
+// 加權指數日 K：相對強弱與法說會反應共用同一次請求（失敗時清掉，下次再試）
+let twiiReq = null;
+const getTwii = () => (twiiReq ??= api('/api/history?symbol=%5ETWII')
+  .then((h) => { state.twiiBars = h.bars; return h; })
+  .catch((e) => { twiiReq = null; throw e; }));
 function benchName() { return state.bench.sym === '^GSPC' ? 'S&P 500' : '加權指數'; }
 async function loadBench(sym, seq) {
   const b = benchSymbol(sym);
   if (state.bench.sym === b && state.bench.bars) return;
   state.bench = { sym: null, bars: null }; // 台股、美股切換時先清掉，避免拿錯的指數比較
   try {
-    const h = await api(`/api/history?symbol=${encodeURIComponent(b)}`);
+    const h = b === '^TWII' ? await getTwii() : await api(`/api/history?symbol=${encodeURIComponent(b)}`);
     state.bench = { sym: b, bars: h.bars };
-    if (b === '^TWII') state.twiiBars = h.bars;
   } catch { return; }
   if (seq !== state.loadSeq) return;
   renderStats();
@@ -738,7 +789,7 @@ async function loadFundamentals(sym, seq) {
     const [f] = await Promise.all([
       api(`/api/fundamentals?symbol=${encodeURIComponent(sym)}`),
       isTwSym(sym) && !state.twiiBars
-        ? api('/api/history?symbol=%5ETWII').then((h) => { state.twiiBars = h.bars; }).catch(() => {})
+        ? getTwii().catch(() => {})
         : null,
     ]);
     if (seq !== state.loadSeq) return;
@@ -759,7 +810,8 @@ async function selectSymbol(sym) {
   store.set('kl-last', sym); // 登入跳轉回來時網址沒有 #代號，用這個回到原本的股票
   ta = null; // 避免切換股票時短暫畫出上一檔的支撐壓力
   state.bars = []; state.ind = null; state.hist = null; state.intra = null; lastPrice = null;
-  state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null; state.news = null; state.newsErr = null; state.longterm = null; state.longtermErr = null; state.profile = null; state.profileErr = null;
+  $('#alertForm').hidden = true; $('#alertBtn').setAttribute('aria-expanded', false);
+  state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null; state.news = null; state.newsErr = null; state.longterm = null; state.longtermErr = null; state.profile = null; state.profileErr = null; state.sector = null;
   clear(main, mainReg); clear(sub, subReg);
   showChartMsg('載入中…');
   renderTickers(); renderQuote(); renderLegend(null); renderSignals(); $('#rangeStat').innerHTML = '';
@@ -767,12 +819,14 @@ async function selectSymbol(sym) {
   renderNews({ news: null, profile: null });
   renderProfile({ profile: null });
   loadProfile(sym, seq);
+  loadSector(sym, seq);
   renderLongTermNow();
   loadNews(sym, seq);
   loadLongTerm(sym, seq);
   loadBench(sym, seq);
   loadFundamentals(sym, seq);
   loadChips(sym, seq);
+  schedulePrefetch();
 
   const enc = encodeURIComponent(sym);
   const [hr, qr] = await Promise.allSettled([api(`/api/history?symbol=${enc}`), api(`/api/quote?symbols=${enc}`)]);
@@ -827,14 +881,17 @@ function applyLiveQuote() {
 let timer = null;
 async function poll() {
   clearTimeout(timer);
-  if (document.hidden || !state.symbol) return;
-  const syms = [...new Set([state.symbol, ...state.watch])];
+  // 背景分頁平常不更新；有設到價提醒時改成每 30 秒檢查一次
+  const bg = document.hidden;
+  if ((bg && !Object.keys(state.alerts).length) || !state.symbol) return;
+  const syms = [...new Set([state.symbol, ...state.watch, ...Object.keys(state.alerts)])];
   try {
     const [qr, ir] = await Promise.all([
       api(`/api/quote?symbols=${encodeURIComponent(syms.join(','))}`),
       api('/api/indices').catch(() => null),
     ]);
     qr.quotes.forEach((q) => { if (q && !q.error) state.quotes.set(q.symbol, q); });
+    checkAlerts();
     if (ir) renderIndices(ir.indices);
     state.err = null;
     state.lastOk = new Date();
@@ -847,7 +904,7 @@ async function poll() {
   }
   renderStatus();
   const open = syms.some((s) => state.quotes.get(s)?.marketState === 'open');
-  timer = setTimeout(poll, state.err ? 10000 : open ? 5000 : 60000);
+  timer = setTimeout(poll, bg ? 30000 : state.err ? 10000 : open ? 5000 : 60000);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 // 下半部分頁：一次只顯示一頁，記住上次選的
@@ -1116,6 +1173,65 @@ function persistWatch() {
   store.set('kl-watch', state.watch);
   saveWatch(state.watch); // 登入中才會存到雲端
 }
+/* ---------- 到價提醒 ---------- */
+function saveAlerts() { store.set('kl-alerts', state.alerts); }
+function renderAlertBtn() {
+  const a = state.alerts[state.symbol];
+  const parts = a ? [fin(a.above) && `≥${a.above}`, fin(a.below) && `≤${a.below}`].filter(Boolean) : [];
+  $('#alertBtn').textContent = parts.length ? `提醒 ${parts.join('／')}` : '設定提醒';
+  $('#alertBtn').setAttribute('aria-pressed', parts.length > 0);
+}
+function closeAlertForm() { $('#alertForm').hidden = true; $('#alertBtn').setAttribute('aria-expanded', false); }
+$('#alertBtn').addEventListener('click', () => {
+  if (!$('#alertForm').hidden) return closeAlertForm();
+  const a = state.alerts[state.symbol] || {};
+  $('#alertAbove').value = a.above ?? '';
+  $('#alertBelow').value = a.below ?? '';
+  $('#alertForm').hidden = false;
+  $('#alertBtn').setAttribute('aria-expanded', true);
+  $('#alertAbove').focus();
+});
+$('#alertForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const num = (el) => { const v = parseFloat(el.value); return fin(v) && v > 0 ? v : null; };
+  const above = num($('#alertAbove')), below = num($('#alertBelow'));
+  const q = state.quotes.get(state.symbol);
+  // 設定當下就已經超過的價位會立刻觸發，先擋下來
+  if (q && fin(q.price) && above != null && above <= q.price) return toast(`「漲到」要高於現價 ${q.price}`);
+  if (q && fin(q.price) && below != null && below >= q.price) return toast(`「跌到」要低於現價 ${q.price}`);
+  if (above == null && below == null) delete state.alerts[state.symbol];
+  else state.alerts[state.symbol] = { above, below, name: q?.name || state.symbol };
+  saveAlerts(); closeAlertForm(); renderAlertBtn();
+  if (above == null && below == null) return toast('已清除提醒');
+  // 通知權限要在使用者按按鈕時才能要求；拒絕或不支援時仍會在網頁上跳出提示
+  if ('Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch { /* 不支援 */ } }
+  toast('已設定提醒，網頁開著時到價會通知你');
+});
+$('#alertClear').addEventListener('click', () => {
+  delete state.alerts[state.symbol];
+  saveAlerts(); closeAlertForm(); renderAlertBtn();
+  toast('已清除提醒');
+});
+function checkAlerts() {
+  let changed = false;
+  for (const [sym, a] of Object.entries(state.alerts)) {
+    const q = state.quotes.get(sym);
+    if (!q || !fin(q.price)) continue;
+    const up = fin(a.above) && q.price >= a.above, down = fin(a.below) && q.price <= a.below;
+    if (!up && !down) continue;
+    const msg = `${a.name || sym}（${sym}）${up ? `漲到 ${q.price}，已達設定的 ${a.above} 以上` : `跌到 ${q.price}，已達設定的 ${a.below} 以下`}`;
+    toast(`到價提醒：${msg}`);
+    try {
+      if ('Notification' in window && Notification.permission === 'granted') new Notification('K線研究室・到價提醒', { body: msg, tag: `kl-${sym}` });
+    } catch { /* 部分手機瀏覽器不支援直接通知，只顯示網頁上的提示 */ }
+    // 只取消觸發的那一邊，另一邊繼續有效
+    if (up) a.above = null; else a.below = null;
+    if (a.above == null && a.below == null) delete state.alerts[sym];
+    changed = true;
+  }
+  if (changed) { saveAlerts(); renderAlertBtn(); }
+}
+
 let toastTimer;
 function toast(msg) {
   const el = $('#toast');
