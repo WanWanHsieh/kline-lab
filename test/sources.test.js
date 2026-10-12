@@ -116,3 +116,13 @@ test('parseTaifex 取台指期近月，夜盤未開時回傳 null', async () => 
   assert.equal(parseTaifex([{ SymbolID: 'TXFJ6-M', CLastPrice: '', CRefPrice: '49345.00' }], true), null);
   assert.equal(parseTaifex([{ SymbolID: 'TXFJ6-M', CLastPrice: '49400', CRefPrice: '49345' }], true).name, '台指期夜盤');
 });
+
+test('parseMisOhlc / parseTaifexTicks 轉成時:分，夜盤跨午夜加一天', async () => {
+  const { parseMisOhlc, parseTaifexTicks } = await import('../lib/sources.js');
+  const idx = parseMisOhlc({ staticObj: { key: 'tse_20261012' }, ohlcArray: [{ c: '48814.52', ts: '090100' }, { c: 'x', ts: '090200' }] });
+  assert.deepEqual(idx, [{ time: Date.UTC(2026, 9, 12, 9, 1) / 1000, price: 48814.52 }]);
+  const night = parseTaifexTicks({ Quote: { CDate: '20261012' }, Field: ['T', 'O', 'H', 'L', 'C', 'V'], Ticks: [['235900', '1', '1', '1', '100', '1'], ['000000', '1', '1', '1', '101', '1']] });
+  assert.equal(night[1].time - night[0].time, 60);
+  assert.equal(night[1].price, 101);
+  assert.deepEqual(parseTaifexTicks({}), []);
+});

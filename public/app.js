@@ -340,6 +340,7 @@ function drawIntraday() {
 
 function redraw() {
   applySwap();
+  if (idxc.open && idxc.series) renderIdxCharts();
   renderChipsNow();
   if (state.view === 'daily') keepRange(drawDaily); else drawIntraday();
   renderLegend(null);
@@ -837,6 +838,7 @@ async function poll() {
     state.lastOk = new Date();
     renderQuote(); renderTickers(); applyLiveQuote(); refreshSummary();
     if (state.ov.open) loadOverview(); // 超過 5 分鐘才會真的重抓
+    loadIdxCharts(); // 沒展開或一分鐘內抓過就不動
     if (state.view === 'intraday' && state.quotes.get(state.symbol)?.marketState === 'open') loadIntraday();
   } catch (e) {
     state.err = e.message;
@@ -868,6 +870,84 @@ function setOvOpen(on) {
 }
 $('#ovToggle').addEventListener('click', () => setOvOpen(!state.ov.open));
 setOvOpen(store.get('kl-ov-open', false));
+
+// 大盤／台指期當日走勢：展開才載入，之後跟著輪詢最多每分鐘更新一次。
+// 後端的時間是「台北時間當成 UTC」，所以這裡一律用 UTC 顯示時:分
+const idxc = { open: false, series: null, charts: new Map(), at: 0, busy: false };
+const hhmm = (t) => { const d = new Date(t * 1000); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+const alpha = (c, a) => (/^#[0-9a-f]{6}$/i.test(c) ? c + a : c);
+function miniOpts() {
+  const p = palette();
+  return {
+    autoSize: true,
+    layout: { background: { type: 'solid', color: p.panel }, textColor: p.muted, fontFamily: 'IBM Plex Mono, ui-monospace, monospace', fontSize: 10 },
+    grid: { vertLines: { visible: false }, horzLines: { color: p.line } },
+    // 手機上兩欄很窄，價格軸會擠掉一半寬度；上方標題已有價格與高低點，就不顯示軸
+    rightPriceScale: { visible: innerWidth > 600, borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.08 } },
+    timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true, tickMarkFormatter: (t) => hhmm(t) },
+    localization: { locale: 'zh-TW', timeFormatter: (t) => hhmm(t) },
+    crosshair: { mode: LC.CrosshairMode.Magnet },
+    handleScroll: false, handleScale: false,
+  };
+}
+function renderIdxCharts() {
+  const box = $('#idxCharts');
+  const list = (idxc.series || []).filter((x) => x.points.length);
+  const keys = list.map((x) => x.key).join();
+  if (box.dataset.keys !== keys) {
+    idxc.charts.forEach((c) => c.chart.remove());
+    idxc.charts.clear();
+    box.dataset.keys = keys;
+    if (!list.length) { box.innerHTML = '<p class="idx-empty">目前沒有當日走勢資料</p>'; return; }
+    box.innerHTML = list.map((x) => `<div class="mini"><div class="mini-h" data-k="${esc(x.key)}"></div><div class="mini-c" data-c="${esc(x.key)}"></div></div>`).join('');
+    list.forEach((x) => idxc.charts.set(x.key, { chart: LC.createChart(box.querySelector(`[data-c="${x.key}"]`), miniOpts()), s: null }));
+  }
+  const p = palette();
+  for (const x of list) {
+    const c = idxc.charts.get(x.key), d = x.key.startsWith('TXF') ? 0 : 2;
+    const base = x.prevClose ?? x.points[0].price, last = x.points.at(-1).price, chg = last - base;
+    c.chart.applyOptions(miniOpts());
+    if (c.s) c.chart.removeSeries(c.s);
+    // 高於昨收（期貨為參考價）的部分用漲色、低於的用跌色
+    c.s = c.chart.addBaselineSeries({
+      baseValue: { type: 'price', price: base }, lineWidth: 2, priceLineVisible: false,
+      topLineColor: p.up, topFillColor1: alpha(p.up, '40'), topFillColor2: alpha(p.up, '08'),
+      bottomLineColor: p.down, bottomFillColor1: alpha(p.down, '08'), bottomFillColor2: alpha(p.down, '40'),
+      priceFormat: { type: 'price', precision: d, minMove: 10 ** -d },
+    });
+    c.s.setData(x.points.map((q) => ({ time: q.time, value: q.price })));
+    c.s.createPriceLine({ price: base, color: p.muted, lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false });
+    c.chart.timeScale().fitContent();
+    // 高低點用交易所公布的值（1 分鐘線只有每分鐘收盤，會漏掉盤中極值）
+    const hi = x.high ?? Math.max(...x.points.map((q) => q.price)), lo = x.low ?? Math.min(...x.points.map((q) => q.price));
+    const fmt = (v) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+    $(`#idxCharts [data-k="${x.key}"]`).innerHTML = `<span class="n">${esc(x.name)}</span><b class="num ${tone(chg)}">${fmt(last)} ${arrow(chg)}${fmt(Math.abs(chg))}</b>`
+      + `<span class="num r">高 ${fmt(hi)}・低 ${fmt(lo)}</span>`;
+  }
+}
+async function loadIdxCharts(force = false) {
+  if (!idxc.open || idxc.busy || (!force && Date.now() - idxc.at < 60000)) return;
+  idxc.busy = true;
+  try {
+    idxc.series = (await api('/api/index-charts')).series;
+    idxc.at = Date.now();
+    renderIdxCharts();
+  } catch (e) {
+    if (!idxc.series) $('#idxCharts').innerHTML = `<p class="idx-empty">走勢載入失敗：${esc(e.message)}</p>`;
+  } finally {
+    idxc.busy = false;
+  }
+}
+function setIdxOpen(on) {
+  idxc.open = on;
+  $('#idxCharts').hidden = !on;
+  $('#idxToggle').setAttribute('aria-expanded', on);
+  $('#idxToggle').textContent = on ? '收起走勢' : '當日走勢';
+  store.set('kl-idx-open', on);
+  if (on) loadIdxCharts(true);
+}
+$('#idxToggle').addEventListener('click', () => setIdxOpen(!idxc.open));
+setIdxOpen(store.get('kl-idx-open', false));
 
 function setSigExpanded(on) {
   $('#sigPanel').classList.toggle('expanded', on);

@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  HttpError, normalizeSymbol, fetchQuotes, fetchHistory, fetchIntraday, fetchIndices, search,
+  HttpError, normalizeSymbol, fetchQuotes, fetchHistory, fetchIntraday, fetchIndices, fetchIndexCharts, search,
 } from './lib/sources.js';
 import { fetchFundamentals, fetchChips, fetchLongTerm } from './lib/fundamentals.js';
 import { fetchNews } from './lib/news.js';
@@ -62,6 +62,7 @@ const routes = {
     return fetchOverview(symbols);
   },
   '/api/indices': async () => ({ indices: await fetchIndices() }),
+  '/api/index-charts': async () => ({ series: await fetchIndexCharts() }),
   '/api/search': async (p) => ({ results: await search(p.get('q')) }),
 };
 
