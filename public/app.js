@@ -1,7 +1,7 @@
 import { compute, crossed, mergeLive, relativeSeries, relativeReturn } from './indicators.js';
 import { renderFundamentals, resetFundamentals } from './fundamentals.js';
 import { renderChips, resetChips } from './chips.js';
-import { renderNews, resetNews } from './news.js';
+import { renderNews, resetNews, sentimentReliable } from './news.js';
 import { renderLongTerm } from './longterm.js';
 import { renderSummary } from './summary.js';
 import { renderProfile } from './profile.js';
@@ -259,8 +259,9 @@ function buildEvents() {
     const what = [d.cash > 0 && `現金 ${+d.cash.toFixed(3)} 元`, d.stock > 0 && `股票 ${+d.stock.toFixed(3)} 元`].filter(Boolean).join('、') || d.type;
     push(d.exDate, { kind: 'div', text: `除權息：${what}` });
   }
+  // 新聞箭頭只在 Claude 判讀時顯示；關鍵字規則誤判多，不標在圖上
   const news = new Map();
-  for (const n of state.news?.items ?? []) {
+  for (const n of sentimentReliable(state.news) ? state.news.items : []) {
     const d = toBarDate(localDate(n.date));
     if (!d) continue;
     if (!news.has(d)) news.set(d, { bullish: 0, bearish: 0, neutral: 0 });

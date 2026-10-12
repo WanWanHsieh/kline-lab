@@ -20,10 +20,15 @@ function renderPartners(profile) {
   }
 }
 
-function newsItem(x) {
+// 新聞利多／利空是否可信：只有 Claude 判讀才算，關鍵字規則不算
+export const sentimentReliable = (news) => news?.method === 'claude';
+
+function newsItem(x, tagged) {
+  const body = `<div class="nb"><a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a>`
+    + `<span class="nm">${fmtDate(x.date)}・${esc(x.source)}</span>${tagged ? `<span class="nr">${esc(x.reason)}</span>` : ''}</div>`;
+  if (!tagged) return `<li class="plain">${body}</li>`;
   const [lab, cls] = LABEL[x.sentiment];
-  return `<li><span class="pill ${cls}">${lab}</span><div class="nb"><a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a>`
-    + `<span class="nm">${fmtDate(x.date)}・${esc(x.source)}</span><span class="nr">${esc(x.reason)}</span></div></li>`;
+  return `<li><span class="pill ${cls}">${lab}</span>${body}</li>`;
 }
 
 function dealItem(d) {
@@ -39,23 +44,30 @@ function render(ctx) {
 
   const items = n?.items ?? [];
   const c = n?.counts ?? { bullish: 0, bearish: 0, neutral: 0 };
+  // 只有 Claude 判讀時才顯示利多／利空；關鍵字規則誤判多，不顯示以免誤導
+  const tagged = sentimentReliable(n);
   if (!n) {
     sum.innerHTML = ctx.error ? `<span class="f-err">${esc(ctx.error)}</span>` : '載入中…';
   } else if (!items.length) {
     sum.innerHTML = '<span class="f-err">近 14 天沒有找到這檔股票的相關新聞。</span>';
-  } else {
+  } else if (tagged) {
     const seg = (k) => (c[k] ? `<i class="${LABEL[k][1]}" style="flex:${c[k]}" title="${LABEL[k][0]} ${c[k]} 則"></i>` : '');
     sum.innerHTML = `<span>近 14 天 ${items.length} 則：<b class="up">利多 ${c.bullish}</b>、<b class="down">利空 ${c.bearish}</b>、<b class="flat">中性 ${c.neutral}</b></span>`
       + `<span class="nbar" aria-hidden="true">${seg('bullish')}${seg('neutral')}${seg('bearish')}</span>`;
+  } else {
+    sum.innerHTML = `<span>近 14 天 ${items.length} 則相關新聞</span>`;
   }
   $('#newsAi').hidden = !n?.summary;
   if (n?.summary) $('#newsAi').innerHTML = `<b>Claude 整理：</b>${esc(n.summary)}`;
-  $('#newsMethod').textContent = !n ? '' : n.method === 'claude'
+  $('#newsMethod').textContent = !n ? '' : tagged
     ? `由 Claude（${n.model}）依新聞標題判讀。`
-    : `${n.note ?? ''}。關鍵字規則只看標題用字，常把描述股價或觀點文章判錯，僅供參考。`;
+    : '新聞的利多／利空需要 Claude 判讀，目前未啟用，所以只列出標題。';
 
   const tabDefs = [];
-  if (items.length) tabDefs.push(['all', `全部 ${items.length}`], ['bullish', `利多 ${c.bullish}`], ['bearish', `利空 ${c.bearish}`], ['neutral', `中性 ${c.neutral}`]);
+  if (items.length) {
+    tabDefs.push(['all', tagged ? `全部 ${items.length}` : `新聞 ${items.length}`]);
+    if (tagged) tabDefs.push(['bullish', `利多 ${c.bullish}`], ['bearish', `利空 ${c.bearish}`], ['neutral', `中性 ${c.neutral}`]);
+  }
   if (deals) tabDefs.push(['deals', `合作／訂單 ${deals.length}`]);
   if (!tabDefs.some(([k]) => k === filter)) filter = tabDefs[0]?.[0] ?? 'all';
   tabs.hidden = !tabDefs.length;
@@ -68,7 +80,7 @@ function render(ctx) {
       || `<li class="f-err">${esc(ctx.profile?.dealsError || '近 90 天沒有找到合作、併購或訂單相關的消息。')}</li>`;
   } else {
     rows = items.filter((x) => filter === 'all' || x.sentiment === filter);
-    html = (showAll ? rows : rows.slice(0, SHOW)).map(newsItem).join('') || (items.length ? '<li class="f-err">這個分類沒有新聞。</li>' : '');
+    html = (showAll ? rows : rows.slice(0, SHOW)).map((x) => newsItem(x, tagged)).join('') || (items.length ? '<li class="f-err">這個分類沒有新聞。</li>' : '');
   }
   list.innerHTML = html;
   more.hidden = rows.length <= SHOW;

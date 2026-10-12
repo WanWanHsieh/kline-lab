@@ -53,3 +53,10 @@ test('buildPoints 本益比失真時改看股價淨值比', () => {
   assert.ok(find(pts, 'neg', /獲利偏低使本益比失真/));
   assert.ok(find(pts, 'neg', /股價淨值比 5\.90 倍/));
 });
+
+test('buildPoints 關鍵字判斷的新聞不列入，Claude 判讀的才列入', () => {
+  const items = Array.from({ length: 5 }, () => ({ sentiment: 'bullish' }));
+  const counts = { bullish: 5, bearish: 0, neutral: 0 };
+  assert.ok(!find(buildPoints({ news: { method: 'keywords', items, counts } }), 'pos', /新聞/));
+  assert.ok(find(buildPoints({ news: { method: 'claude', items, counts } }), 'pos', /新聞偏利多/));
+});

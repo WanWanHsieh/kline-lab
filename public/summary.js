@@ -3,6 +3,7 @@
 
 import { percentileRank, relativeReturn } from './indicators.js';
 import { PER_DISTORT } from './fundamentals.js';
+import { sentimentReliable } from './news.js';
 
 const $ = (s) => document.querySelector(s);
 const fin = Number.isFinite;
@@ -107,9 +108,10 @@ export function buildPoints(ctx) {
   }
 
   /* 新聞 */
+  // 只有 Claude 判讀的新聞多空才列入；關鍵字規則誤判多，不列
   const news = ctx.news;
-  if (news?.items?.length) {
-    const c = news.counts, how = news.method === 'claude' ? '' : '（關鍵字判斷）';
+  if (sentimentReliable(news) && news.items?.length) {
+    const c = news.counts, how = '';
     if (c.bearish >= 2 && c.bearish > c.bullish) add('neg', '新聞', `近 14 天新聞利空多於利多（${c.bearish}：${c.bullish}）${how}`);
     else if (c.bullish >= 3 && c.bullish >= 2 * c.bearish) add('pos', '新聞', `近 14 天新聞偏利多（利多 ${c.bullish}、利空 ${c.bearish}）${how}`);
   }
