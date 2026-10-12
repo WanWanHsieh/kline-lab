@@ -78,3 +78,24 @@ test('fetchIndices 第一次失敗時重試，仍失敗則回傳上次成功的�
     globalThis.fetch = realFetch;
   }
 });
+
+test('searchTwList 依代號、名稱排序，一般股票排在 ETF 前', async () => {
+  const { searchTwList } = await import('../lib/sources.js');
+  const list = [
+    { symbol: '2301', name: '光寶科', exchange: '上市', isEtf: false },
+    { symbol: '2449', name: '京元電子', exchange: '上市', isEtf: false },
+    { symbol: '1459', name: '聯發', exchange: '上市', isEtf: false },
+    { symbol: '2454', name: '聯發科', exchange: '上市', isEtf: false },
+    { symbol: '2756', name: '聯發國際', exchange: '上櫃', isEtf: false },
+    { symbol: '00878', name: '國泰永續高股息', exchange: '上市', isEtf: true },
+    { symbol: '0050', name: '元大台灣50', exchange: '上市', isEtf: true },
+    { symbol: '2330', name: '台積電', exchange: '上市', isEtf: false },
+  ];
+  assert.deepEqual(searchTwList(list, '光寶').map((x) => x.symbol), ['2301']);
+  assert.deepEqual(searchTwList(list, '聯發').map((x) => x.symbol), ['1459', '2454', '2756']); // 名稱完全相同的排第一
+  assert.deepEqual(searchTwList(list, '00').map((x) => x.symbol), ['0050', '00878']);
+  assert.equal(searchTwList(list, '0050')[0].exchange, '上市・ETF');
+  assert.deepEqual(searchTwList(list, '233').map((x) => x.symbol), ['2330']);
+  assert.deepEqual(searchTwList(list, '2').map((x) => x.symbol).slice(0, 3), ['2301', '2330', '2449']); // 代號查詢照代號順序
+  assert.deepEqual(searchTwList(list, 'ㄊㄞˊ'), []);
+});

@@ -887,23 +887,37 @@ function renderResults(msg) {
 }
 function closeResults() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; }
 function pick(sym) { closeResults(); input.value = ''; input.blur(); selectSymbol(sym); }
-input.addEventListener('input', () => {
+// 中文輸入法（注音、拼音）選字時，輸入框裡會暫時出現「ㄊㄞˊ」這類符號；選字完成前不要搜尋
+let composing = false;
+const BOPOMOFO = /[㄀-ㄯㆠ-ㆿˇˊˋ˙]/;
+
+async function runSearch(q) {
+  const seq = ++searchSeq;
+  try {
+    const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
+    if (seq !== searchSeq) return null;
+    results = r.results; active = results.length ? 0 : -1;
+    renderResults(results.length ? null : '找不到符合的股票，按 Enter 直接以代號查詢');
+    return results;
+  } catch (e) {
+    if (seq === searchSeq) renderResults(`${e.message}，請再試一次`);
+    return null;
+  }
+}
+function onSearchInput() {
   clearTimeout(debounce);
   const q = input.value.trim();
+  // 舊結果不能拿來對應新的文字，先清掉，避免 Enter 選到上一次的結果
+  results = []; active = -1;
   if (!q) { closeResults(); return; }
-  debounce = setTimeout(async () => {
-    const seq = ++searchSeq;
-    try {
-      const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
-      if (seq !== searchSeq) return;
-      results = r.results; active = results.length ? 0 : -1;
-      renderResults(results.length ? null : '找不到符合的股票，按 Enter 直接以代號查詢');
-    } catch (e) {
-      if (seq === searchSeq) renderResults(e.message);
-    }
-  }, 250);
-});
-input.addEventListener('keydown', (e) => {
+  if (composing || BOPOMOFO.test(q)) return;
+  debounce = setTimeout(() => runSearch(q), 200);
+}
+input.addEventListener('compositionstart', () => { composing = true; });
+input.addEventListener('compositionend', () => { composing = false; onSearchInput(); });
+input.addEventListener('input', (e) => { if (!e.isComposing) onSearchInput(); });
+input.addEventListener('keydown', async (e) => {
+  if (e.isComposing || e.keyCode === 229) return; // 輸入法選字中的 Enter 是確認選字，不是送出
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     if (!results.length) return;
     e.preventDefault();
@@ -914,6 +928,12 @@ input.addEventListener('keydown', (e) => {
     const raw = input.value.trim();
     if (active >= 0 && results[active] && !list.hidden) pick(results[active].symbol);
     else if (/^[A-Za-z0-9.^\-]{1,15}$/.test(raw)) pick(raw);
+    else if (raw && !BOPOMOFO.test(raw)) {
+      // 打完中文名稱馬上按 Enter：不等延遲，直接查並選第一筆
+      clearTimeout(debounce);
+      const r = await runSearch(raw);
+      if (r?.length) pick(r[0].symbol);
+    }
   } else if (e.key === 'Escape') closeResults();
 });
 input.addEventListener('blur', () => setTimeout(closeResults, 150));
