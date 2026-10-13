@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  HttpError, normalizeSymbol, fetchQuotes, fetchHistory, fetchIntraday, fetchIndices, fetchIndexCharts, search,
+  HttpError, normalizeSymbol, fetchQuotes, fetchHistory, fetchIntraday, fetchBars, fetchIndices, fetchIndexCharts, search,
 } from './lib/sources.js';
 import { fetchFundamentals, fetchChips, fetchLongTerm } from './lib/fundamentals.js';
 import { fetchNews } from './lib/news.js';
@@ -66,6 +66,7 @@ const routes = {
   '/api/etf': async (p) => fetchEtf(requireSymbol(p)),
   '/api/market': async () => fetchMarket(),
   '/api/k5': async (p) => fetchDayTrade(requireSymbol(p)),
+  '/api/bars': async (p) => fetchBars(requireSymbol(p), p.get('interval')),
   '/api/overview': async (p) => {
     const symbols = [...new Set((p.get('symbols') || '').split(',').map(normalizeSymbol).filter(Boolean))].slice(0, 50);
     if (!symbols.length) throw new HttpError(400, '請提供 symbols 參數');

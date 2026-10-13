@@ -173,3 +173,23 @@ export function bookPressure(bids = [], asks = []) {
   if (!bid && !ask) return null;
   return { bid, ask, buyShare: bid / (bid + ask), ratio: ask ? bid / ask : null };
 }
+
+// 週／月 K 的最後一根用即時報價更新收盤與高低（Yahoo 的週、月 K 會落後）；新的一週／月就補一根。
+// 量不動：不知道最後一根已經含了哪幾天，避免重複計算
+const periodStart = (d, v) => {
+  if (v === 'mo') return d.slice(0, 8) + '01';
+  const t = new Date(`${d}T00:00:00Z`);
+  return new Date(t - ((t.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10);
+};
+export function applyQuoteToPeriod(bars, q, v) {
+  if (!q?.date || !Number.isFinite(q.price) || !bars.length) return bars;
+  const last = bars.at(-1), out = bars.slice();
+  const cur = periodStart(q.date, v);
+  if (periodStart(last.time, v) === cur) {
+    if (q.date < last.time) return bars;
+    out[out.length - 1] = { ...last, close: q.price, high: Math.max(last.high, q.high ?? q.price, q.price), low: Math.min(last.low, q.low ?? q.price, q.price) };
+  } else if (cur > last.time) {
+    out.push({ time: cur, open: q.open ?? q.price, high: Math.max(q.high ?? q.price, q.price), low: Math.min(q.low ?? q.price, q.price), close: q.price, volume: q.volume ?? 0 });
+  }
+  return out;
+}

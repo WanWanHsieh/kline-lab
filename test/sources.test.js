@@ -141,3 +141,36 @@ test('parseDaily 最新一天缺收盤時，用同一天 meta 的最後成交補
   r.meta.regularMarketTime = day('2026-10-08');
   assert.equal(parseDaily(r, { lotSize: 1000 }).length, 1);
 });
+
+test('mergeLastPeriod 把同一週／同一個月的最後一列併回去', async () => {
+  const { mergeLastPeriod } = await import('../lib/sources.js');
+  const mo = [
+    { time: '2026-09-01', open: 1, high: 2, low: 1, close: 2, volume: 10 },
+    { time: '2026-10-01', open: 2490, high: 2590, low: 2485, close: 2550, volume: 109886 },
+    { time: '2026-10-12', open: 2510, high: 2550, low: 2510, close: 2540, volume: 22486 },
+  ];
+  assert.deepEqual(mergeLastPeriod(mo, '1mo').at(-1), { time: '2026-10-01', open: 2490, high: 2590, low: 2485, close: 2540, volume: 132372 });
+  // 10/12 是週一，自己就是新的一週，不合併
+  const wk = [{ time: '2026-10-05', open: 1, high: 1, low: 1, close: 1, volume: 1 }, { time: '2026-10-12', open: 2, high: 2, low: 2, close: 2, volume: 2 }];
+  assert.equal(mergeLastPeriod(wk, '1wk').length, 2);
+  wk[1].time = '2026-10-08';
+  assert.equal(mergeLastPeriod(wk, '1wk').length, 1);
+});
+
+test('parseTwMinutes 時間改成分鐘開始、略過空值；aggregateMinutes 依開盤起算分組', async () => {
+  const { parseTwMinutes, aggregateMinutes } = await import('../lib/sources.js');
+  const open = Date.UTC(2026, 9, 13, 1, 0) / 1000; // 台北 09:00
+  const r = parseTwMinutes({
+    meta: { gmtoffset: 28800, chartPreviousClose: 2540, currentTradingPeriod: { regular: { start: open, end: open + 16200 } } },
+    timestamp: [open, open + 60, open + 120, open + 360],
+    indicators: { quote: [{ open: [null, 2500, 2505, 2510], high: [null, 2510, 2510, 2515], low: [null, 2500, 2505, 2505], close: [null, 2510, 2505, 2515], volume: [null, 3774, 146, 10] }] },
+  });
+  assert.equal(r.prevClose, 2540);
+  assert.equal(r.minutes.length, 3);
+  assert.equal(r.minutes[0].time, open + 28800); // 09:01 那筆是 09:00 開始的一分鐘
+  assert.equal(r.minutes[0].day, '2026-10-13');
+  const k5 = aggregateMinutes(r.minutes, 5, r.session.start);
+  assert.equal(k5.length, 2);
+  assert.deepEqual(k5[0], { time: open + 28800, day: '2026-10-13', open: 2500, high: 2510, low: 2500, close: 2505, volume: 3920 });
+  assert.equal(k5[1].time, open + 28800 + 300);
+});

@@ -85,3 +85,17 @@ test('bookPressure 計算委買委賣合計與比例', async () => {
   assert.equal(bookPressure([], []), null);
   assert.equal(bookPressure([{ volume: 5 }], []).ratio, null); // 沒有委賣時不算比值
 });
+
+test('applyQuoteToPeriod 更新本週最後一根，新的一週補一根', async () => {
+  const { applyQuoteToPeriod } = await import('../public/indicators.js');
+  const wk = [{ time: '2026-10-05', open: 2550, high: 2590, low: 2545, close: 2550, volume: 77344 }, { time: '2026-10-12', open: 2510, high: 2550, low: 2510, close: 2540, volume: 22486 }];
+  const q = { date: '2026-10-13', price: 2505, open: 2500, high: 2510, low: 2495, volume: 6000 };
+  const a = applyQuoteToPeriod(wk, q, 'wk');
+  assert.deepEqual(a.at(-1), { time: '2026-10-12', open: 2510, high: 2550, low: 2495, close: 2505, volume: 22486 });
+  const b = applyQuoteToPeriod(wk, { ...q, date: '2026-10-19' }, 'wk');
+  assert.equal(b.length, 3);
+  assert.equal(b.at(-1).time, '2026-10-19');
+  const mo = [{ time: '2026-10-01', open: 2490, high: 2590, low: 2485, close: 2540, volume: 1 }];
+  assert.equal(applyQuoteToPeriod(mo, q, 'mo').at(-1).close, 2505);
+  assert.equal(applyQuoteToPeriod(mo, null, 'mo'), mo);
+});

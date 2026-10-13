@@ -1,4 +1,4 @@
-import { compute, crossed, mergeLive, relativeSeries, relativeReturn, bookPressure } from './indicators.js';
+import { compute, crossed, mergeLive, relativeSeries, relativeReturn, bookPressure, applyQuoteToPeriod } from './indicators.js';
 import { renderFundamentals, resetFundamentals } from './fundamentals.js';
 import { renderChips, resetChips } from './chips.js';
 import { renderNews, resetNews, sentimentReliable } from './news.js';
@@ -343,25 +343,66 @@ function drawIntraday() {
 
 /* ---------- 5 分 K 與當沖指標 ---------- */
 let k5At = 0;
+// 其他週期的 K 線。intraday：盤中週期（範圍以「幾個交易日」計）；週／月 K 的範圍以根數計，0 為全部
+const KV = {
+  k5: { label: '5分', interval: '5m', intraday: true, ranges: [['今天', 1], ['3日', 3], ['5日', 5]], def: 1 },
+  k15: { label: '15分', interval: '15m', intraday: true, ranges: [['3日', 3], ['5日', 5], ['10日', 10], ['20日', 20]], def: 5 },
+  k60: { label: '60分', interval: '60m', intraday: true, ranges: [['10日', 10], ['1月', 22], ['3月', 66]], def: 22 },
+  wk: { label: '週', interval: '1wk', ranges: [['1年', 52], ['3年', 156], ['5年', 260], ['全部', 0]], def: 156 },
+  mo: { label: '月', interval: '1mo', ranges: [['3年', 36], ['5年', 60], ['10年', 120], ['全部', 0]], def: 120 },
+};
+state.kb = {};      // 週期 → { bars, ind, volumeUnit, at }（5 分 K 用 state.k5）
+state.kRange = {};  // 週期 → 使用者選的顯示範圍
+function getKB(v) {
+  if (KV[v] && !KV[v].intraday) {
+    const d = state.kb[v];
+    if (!d?.bars?.length) return d ?? null;
+    const B = applyQuoteToPeriod(d.bars, state.quotes.get(state.symbol), v);
+    return B === d.bars ? d : { ...d, bars: B, ind: compute(B) };
+  }
+  if (v !== 'k5') return state.kb[v] ?? null;
+  const k = state.k5;
+  return k ? { bars: k.bars ?? [], volumeUnit: k.volumeUnit, error: k.error, ind: state.dt?.ind } : null;
+}
 // 依目前的圖表模式重畫
 function drawView() {
   if (state.view === 'daily') keepRange(drawDaily);
-  else if (state.view === 'k5') drawK5(true);
+  else if (KV[state.view]) drawBars(true);
   else drawIntraday();
 }
-// 各模式能用的疊圖選項：5 分 K 只有 MA5／MA20、開盤區間與昨日高低、成交量；當日走勢只有成交量
+// 各模式能用的疊圖選項：分 K 只有 MA5／MA20、成交量（5 分另有開盤區間與昨日高低）；週／月 K 另有 MA60、布林；當日走勢只有成交量
 function setViewControls() {
-  const v = state.view;
-  const show = { daily: null, k5: ['o-ma5', 'o-ma20', 'o-lv', 'o-vol'], intraday: ['o-vol'] }[v];
+  const v = state.view, cfg = KV[v];
+  const show = v === 'daily' ? null : v === 'intraday' ? ['o-vol']
+    : cfg.intraday ? ['o-ma5', 'o-ma20', 'o-vol', ...(v === 'k5' ? ['o-lv'] : [])] : ['o-ma5', 'o-ma20', 'o-ma60', 'o-boll', 'o-vol'];
   document.querySelectorAll('#overlays label').forEach((l) => { const id = l.querySelector('input')?.id; l.hidden = show ? !show.includes(id) : false; });
   $('#ranges').hidden = v !== 'daily';
+  $('#kRanges').hidden = !cfg;
+  if (cfg) {
+    const cur = state.kRange[v] ?? cfg.def;
+    $('#kRanges').innerHTML = cfg.ranges.map(([t, n]) => `<button type="button" data-n="${n}" aria-pressed="${n === cur}">${t}</button>`).join('');
+  }
   $('#subWrap').hidden = v === 'intraday';
-  $('#subtabs [data-k="rs"]').hidden = v === 'k5';
+  $('#subtabs [data-k="rs"]').hidden = v !== 'daily';
   const lv = $('#o-lv').closest('label');
   lv.lastChild.textContent = v === 'k5' ? '開盤區間／昨高低' : '支撐壓力';
 }
+async function loadBars(v) {
+  if (v === 'k5') return loadK5(state.symbol);
+  const sym = state.symbol, had = !!state.kb[v];
+  try {
+    const r = await api(`/api/bars?symbol=${encodeURIComponent(sym)}&interval=${KV[v].interval}`);
+    if (sym !== state.symbol) return;
+    state.kb[v] = { ...r, ind: compute(r.bars), at: Date.now() };
+  } catch (e) {
+    if (sym !== state.symbol) return;
+    state.kb[v] = { bars: [], error: e.message, at: Date.now() };
+  }
+  if (state.view === v) { drawBars(had); renderBarsLegend(null); }
+}
 async function loadK5(sym) {
   k5At = Date.now();
+  if (!state.k5) state.dtDrawn = false;
   try {
     const r = await api(`/api/k5?symbol=${encodeURIComponent(sym)}`);
     if (sym !== state.symbol) return;
@@ -370,8 +411,9 @@ async function loadK5(sym) {
     if (sym !== state.symbol) return;
     state.k5 = { bars: [], error: e.message };
   }
+  const had = state.view === 'k5' && !!state.dtDrawn;
   renderDT();
-  if (state.view === 'k5') { drawK5(); renderK5Legend(null); }
+  if (state.view === 'k5') { drawBars(had); renderBarsLegend(null); state.dtDrawn = true; }
 }
 function renderDT() {
   const k = state.k5, grid = $('#dtGrid');
@@ -396,7 +438,7 @@ function renderDT() {
     const g = Math.abs(s.gap) < 0.001 ? '平盤開出' : `${s.gap > 0 ? '開高' : '開低'} ${pct(s.gap)}`;
     tiles.push(tile('跳空', g, Math.abs(s.gap) < 0.001 ? `昨收 ${f(s.prevClose)}` : s.gapFilled ? `已回補昨收 ${f(s.prevClose)}` : `尚未回補昨收 ${f(s.prevClose)}`, tone(s.gap)));
   }
-  if (fin(s.volRatio)) tiles.push(tile('量比', `${s.volRatio.toFixed(2)} 倍`, `到目前成交 ${fv(s.volToday)} ${k.volumeUnit}，為前 ${s.volDays} 日同時段平均的 ${s.volRatio.toFixed(2)} 倍`, s.volRatio >= 1.5 ? 'warn' : ''));
+  if (fin(s.volRatio)) tiles.push(tile('量比', `${s.volRatio.toFixed(2)} 倍`, `到目前成交 ${fv(s.volToday)} ${k.volumeUnit}，開盤第一根之後的量是前 ${s.volDays} 日同時段平均的 ${s.volRatio.toFixed(2)} 倍`, s.volRatio >= 1.5 ? 'warn' : ''));
   tiles.push(tile('今日高低', `${f(s.high)}／${f(s.low)}`, `${fin(s.amplitude) ? `振幅 ${(s.amplitude * 100).toFixed(2)}%，` : ''}${fin(s.rangePos) ? `現價位於區間 ${Math.round(s.rangePos * 100)}% 的位置` : ''}`));
   if (fin(s.prevHigh)) {
     const pos = s.price > s.prevHigh ? '<b class="up">現價高於昨高</b>' : s.price < s.prevLow ? '<b class="down">現價低於昨低</b>' : '現價在昨日區間內';
@@ -423,81 +465,102 @@ function renderDT() {
   if (dtr && fin(dtTotal) && dtTotal > 0) tiles.push(tile('前一日當沖比率', `${(dtr.volume / dtTotal * 100).toFixed(1)}%`, `${dtr.date.slice(5).replace('-', '/')}：當沖 ${fv(dtr.volume)} 張／成交 ${fv(dtTotal)} 張`, dtr.volume / dtTotal >= 0.4 ? 'warn' : ''));
   grid.innerHTML = tiles.join('');
 }
-// 5 分 K：K 棒、成交量、MA5／MA20、當天的成交均價；預設顯示最近兩天
-function drawK5(keep = false) {
+// 其他週期的 K 線：K 棒、成交量、均線、副圖；5 分 K 另畫當天的成交均價與開盤區間、昨高低
+function drawBars(keep = false) {
+  const v = state.view, cfg = KV[v];
   const r = keep ? main.timeScale().getVisibleLogicalRange() : null;
   clear(main, mainReg); clear(sub, subReg);
   candle = null;
   main.applyOptions(baseOpts()); sub.applyOptions(baseOpts());
-  const k = state.k5;
-  if (!k) return;
-  if (!k.bars?.length) { showChartMsg(k.error || '沒有 5 分 K 資料'); return; }
+  const d = getKB(v);
+  if (!d) { showChartMsg('載入中…'); return; }
+  if (!d.bars.length) { showChartMsg(d.error || `沒有${cfg.label} K 資料`); return; }
   hideChartMsg();
-  const s = state.dt ?? dayTradeStats(k.bars, { quote: state.quotes.get(state.symbol) });
-  const B = k.bars, I = s.ind, p = palette(), tw = isTwSym(state.symbol), last = B.at(-1).close;
+  const B = d.bars, I = d.ind ?? compute(B), p = palette(), tw = isTwSym(state.symbol), last = B.at(-1).close;
   const pf = { type: 'price', precision: dp(last, tw), minMove: 10 ** -dp(last, tw) };
   const quiet = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
   const at = (arr) => B.map((b, i) => (fin(arr[i]) ? { time: b.time, value: arr[i] } : { time: b.time }));
   const vol = $('#o-vol').checked;
   if (vol) {
     add(main, mainReg, 'Histogram', { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false }, null)
-      .setData(B.map((b) => ({ time: b.time, value: b.volume, color: (b.close >= b.open ? p.up : p.down) + '55' })));
+      .setData(B.map((b, i) => ({ time: b.time, value: b.volume, color: (b.close >= (cfg.intraday ? b.open : (B[i - 1]?.close ?? b.open)) ? p.up : p.down) + '55' })));
     main.priceScale('vol').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
   }
   main.priceScale('right').applyOptions({ scaleMargins: { top: 0.06, bottom: vol ? 0.22 : 0.06 } });
+  if (!cfg.intraday && $('#o-boll').checked) {
+    ['up', 'mid', 'dn'].forEach((k) => add(main, mainReg, 'Line', { ...quiet, color: p.boll, lineWidth: 1, lineStyle: k === 'mid' ? 2 : 0, priceFormat: pf }, null).setData(at(I.bb[k])));
+  }
   candle = add(main, mainReg, 'Candlestick', {
     upColor: p.up, downColor: p.down, borderUpColor: p.up, borderDownColor: p.down, wickUpColor: p.up, wickDownColor: p.down, priceFormat: pf,
   }, null);
   candle.setData(B.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close })));
-  if ($('#o-ma5').checked) add(main, mainReg, 'Line', { ...quiet, color: p.ma5, lineWidth: 1.5, priceFormat: pf }, null).setData(at(I.ma5));
-  if ($('#o-ma20').checked) add(main, mainReg, 'Line', { ...quiet, color: p.ma20, lineWidth: 1.5, priceFormat: pf }, null).setData(at(I.ma20));
-  // 成交均價只畫當天（每天重新累計）
-  const today = B.findIndex((b) => b.day === s.day);
-  const vw = vwapSeries(B.slice(today));
-  add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 2, lineStyle: 0, priceFormat: pf, title: '均價' }, null)
-    .setData(B.map((b, i) => (i >= today && fin(vw[i - today]) ? { time: b.time, value: vw[i - today] } : { time: b.time })));
-  if ($('#o-lv').checked) {
-    const line = (price, title, color) => fin(price) && candle.createPriceLine({ price, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title });
-    if (s.orb) { line(s.orb.high, '開盤區間高', p.warn); line(s.orb.low, '開盤區間低', p.warn); }
-    line(s.prevHigh, '昨高', p.muted); line(s.prevLow, '昨低', p.muted);
+  ['ma5', 'ma20', ...(cfg.intraday ? [] : ['ma60'])].forEach((k) => {
+    if ($('#o-' + k).checked) add(main, mainReg, 'Line', { ...quiet, color: p[k], lineWidth: 1.5, priceFormat: pf }, null).setData(at(I[k]));
+  });
+  if (v === 'k5' && state.dt) {
+    // 成交均價只畫當天（每天重新累計）
+    const s = state.dt, today = B.findIndex((b) => b.day === s.day);
+    const vw = vwapSeries(B.slice(today));
+    add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 2, priceFormat: pf, title: '均價' }, null)
+      .setData(B.map((b, i) => (i >= today && fin(vw[i - today]) ? { time: b.time, value: vw[i - today] } : { time: b.time })));
+    if ($('#o-lv').checked) {
+      const line = (price, title, color) => fin(price) && candle.createPriceLine({ price, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title });
+      if (s.orb) { line(s.orb.high, '開盤區間高', p.warn); line(s.orb.low, '開盤區間低', p.warn); }
+      line(s.prevHigh, '昨高', p.muted); line(s.prevLow, '昨低', p.muted);
+    }
   }
   const fixed = () => ({ priceRange: { minValue: 0, maxValue: 100 } });
   const subK = state.sub === 'rs' ? 'kd' : state.sub;
   if (subK === 'macd') {
     add(sub, subReg, 'Histogram', { ...quiet, priceFormat: { type: 'price', precision: 2, minMove: 0.01 } }, null)
-      .setData(B.map((b, i) => { const v = I.macd.hist[i]; return fin(v) ? { time: b.time, value: v, color: v >= 0 ? p.up : p.down } : { time: b.time }; }));
+      .setData(B.map((b, i) => { const x = I.macd.hist[i]; return fin(x) ? { time: b.time, value: x, color: x >= 0 ? p.up : p.down } : { time: b.time }; }));
     add(sub, subReg, 'Line', { ...quiet, color: p.ma5, lineWidth: 1.5 }, null).setData(at(I.macd.dif));
     add(sub, subReg, 'Line', { ...quiet, color: p.ma20, lineWidth: 1.5 }, null).setData(at(I.macd.dea));
   } else if (subK === 'rsi') {
     const r2 = add(sub, subReg, 'Line', { ...quiet, color: p.ma60, lineWidth: 1.5, autoscaleInfoProvider: fixed }, null);
     r2.setData(at(I.rsi));
-    [70, 30].forEach((v) => r2.createPriceLine({ price: v, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true }));
+    [70, 30].forEach((x) => r2.createPriceLine({ price: x, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true }));
   } else {
     const kk = add(sub, subReg, 'Line', { ...quiet, color: p.ma5, lineWidth: 1.5, autoscaleInfoProvider: fixed }, null);
     kk.setData(at(I.kd.K));
     add(sub, subReg, 'Line', { ...quiet, color: p.ma20, lineWidth: 1.5 }, null).setData(at(I.kd.D));
-    [80, 20].forEach((v) => kk.createPriceLine({ price: v, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true }));
+    [80, 20].forEach((x) => kk.createPriceLine({ price: x, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true }));
   }
-  // 預設從前一個交易日開盤顯示到現在；重畫時維持使用者原本的捲動位置
-  const days = [...new Set(B.map((b) => b.day))];
-  const from = r ? null : Math.max(0, B.findIndex((b) => b.day === days.at(-2)));
-  const range = r ?? { from, to: B.length + 3 };
+  // 顯示範圍：盤中週期從第 n 個交易日的第一根開始；週／月 K 取最後 n 根。重畫時維持使用者原本的捲動位置
+  let range = r;
+  if (!range) {
+    const n = state.kRange[v] ?? cfg.def;
+    let from = 0;
+    if (cfg.intraday) {
+      const days = [...new Set(B.map((b) => b.day))];
+      let k = Math.min(n, days.length);
+      // 「今天」剛開盤只有幾根時，多帶前一天當參考
+      if (k === 1 && B.filter((b) => b.day === days.at(-1)).length < 12) k = Math.min(2, days.length);
+      from = B.findIndex((b) => b.day === days.at(-k));
+    } else if (n) from = Math.max(0, B.length - n);
+    range = { from, to: B.length + 2 };
+  }
   syncing = true; main.timeScale().setVisibleLogicalRange(range); sub.timeScale().setVisibleLogicalRange(range); syncing = false;
 }
-function renderK5Legend(time) {
-  const k = state.k5;
-  if (!k?.bars?.length) { $('#legend').innerHTML = ''; $('#sublegend').innerHTML = ''; return; }
-  let i = k.bars.length - 1;
-  if (time != null) { const j = k.bars.findIndex((b) => b.time === time); if (j >= 0) i = j; }
-  const b = k.bars[i], I = state.dt?.ind, tw = isTwSym(state.symbol), f = (v) => fp(v, b.close, tw);
-  const t = new Date(b.time * 1000).toISOString();
-  const ch = b.close - b.open;
-  $('#legend').innerHTML = `<span>${t.slice(5, 10).replace('-', '/')} ${t.slice(11, 16)}</span><span>開 ${f(b.open)}</span><span>高 ${f(b.high)}</span><span>低 ${f(b.low)}</span><span>收 <b class="${tone(ch)}">${f(b.close)}</b></span><span>量 <b>${fv(b.volume)}</b> ${k.volumeUnit}</span>`
-    + (I && fin(I.ma5[i]) ? `<span style="color:var(--ma5)">MA5 ${f(I.ma5[i])}</span>` : '') + (I && fin(I.ma20[i]) ? `<span style="color:var(--ma20)">MA20 ${f(I.ma20[i])}</span>` : '');
+function renderBarsLegend(time) {
+  const v = state.view, cfg = KV[v], d = getKB(v);
+  if (!d?.bars?.length) { $('#legend').innerHTML = ''; $('#sublegend').innerHTML = ''; return; }
+  let i = d.bars.length - 1;
+  if (time != null) { const j = d.bars.findIndex((b) => b.time === time); if (j >= 0) i = j; }
+  const b = d.bars[i], I = d.ind, tw = isTwSym(state.symbol), f = (x) => fp(x, b.close, tw);
+  let when;
+  if (cfg.intraday) { const t = new Date(b.time * 1000).toISOString(); when = `${t.slice(5, 10).replace('-', '/')} ${t.slice(11, 16)}`; }
+  else when = v === 'mo' ? b.time.slice(0, 7) : `${b.time} 當週`;
+  const prev = cfg.intraday ? b.open : (d.bars[i - 1]?.close ?? b.open), ch = b.close - prev;
+  $('#legend').innerHTML = `<span>${when}</span><span>開 ${f(b.open)}</span><span>高 ${f(b.high)}</span><span>低 ${f(b.low)}</span><span>收 <b class="${tone(ch)}">${f(b.close)}</b></span>`
+    + (cfg.intraday ? '' : `<span class="${tone(ch)}">${pct(ch / prev)}</span>`)
+    + `<span>量 <b>${fv(b.volume)}</b> ${d.volumeUnit ?? ''}</span>`
+    + (I && fin(I.ma5[i]) ? `<span style="color:var(--ma5)">MA5 ${f(I.ma5[i])}</span>` : '') + (I && fin(I.ma20[i]) ? `<span style="color:var(--ma20)">MA20 ${f(I.ma20[i])}</span>` : '')
+    + (!cfg.intraday && I && fin(I.ma60[i]) ? `<span style="color:var(--ma60)">MA60 ${f(I.ma60[i])}</span>` : '');
   if (!I) return;
   const subK = state.sub === 'rs' ? 'kd' : state.sub;
-  $('#sublegend').innerHTML = subK === 'macd' ? `5分 MACD・DIF ${f2(I.macd.dif[i])}・DEA ${f2(I.macd.dea[i])}`
-    : subK === 'rsi' ? `5分 RSI(14) ${f2(I.rsi[i])}` : `5分 KD(9)・K ${f2(I.kd.K[i])}・D ${f2(I.kd.D[i])}`;
+  $('#sublegend').innerHTML = subK === 'macd' ? `${cfg.label} MACD・DIF ${f2(I.macd.dif[i])}・DEA ${f2(I.macd.dea[i])}`
+    : subK === 'rsi' ? `${cfg.label} RSI(14) ${f2(I.rsi[i])}` : `${cfg.label} KD(9)・K ${f2(I.kd.K[i])}・D ${f2(I.kd.D[i])}`;
 }
 
 function redraw() {
@@ -514,7 +577,7 @@ function redraw() {
 /* ---------- 圖例 ---------- */
 function renderLegend(i) {
   if (state.view === 'intraday') return renderIntraLegend(null);
-  if (state.view === 'k5') return renderK5Legend(null);
+  if (KV[state.view]) return renderBarsLegend(null);
   const B = state.bars, I = state.ind;
   if (!B.length) { $('#legend').innerHTML = ''; $('#sublegend').innerHTML = ''; return; }
   if (i == null || i < 0) i = B.length - 1;
@@ -552,7 +615,7 @@ function renderIntraLegend(time) {
 }
 function onMove(param) {
   if (state.view === 'intraday') return renderIntraLegend(param?.time ?? null);
-  if (state.view === 'k5') return renderK5Legend(param?.time ?? null);
+  if (KV[state.view]) return renderBarsLegend(param?.time ?? null);
   renderLegend(param?.time ? state.idx.get(param.time) : null);
 }
 main.subscribeCrosshairMove(onMove);
@@ -1060,6 +1123,8 @@ async function selectSymbol(sym) {
   loadSector(sym, seq);
   loadEvents(sym, seq);
   state.k5 = null; state.dt = null; renderDT(); loadK5(sym);
+  state.kb = {};
+  if (KV[state.view] && state.view !== 'k5') { clear(main, mainReg); clear(sub, subReg); showChartMsg('載入中…'); loadBars(state.view); }
   loadEtf(sym, seq);
   loadNotes(sym);
   renderLongTermNow();
@@ -1144,6 +1209,9 @@ async function poll() {
     // 5 分 K 與當沖指標：盤中每 30 秒重抓；報價每次都會更新現價相關的數字
     if (state.quotes.get(state.symbol)?.marketState === 'open' && Date.now() - k5At > 30000) loadK5(state.symbol);
     else renderDT();
+    if (KV[state.view]?.intraday && state.view !== 'k5' && state.quotes.get(state.symbol)?.marketState === 'open' && Date.now() - (state.kb[state.view]?.at ?? 0) > 60000) loadBars(state.view);
+    // 週／月 K 的最後一根跟著即時報價更新
+    if (KV[state.view] && !KV[state.view].intraday && state.kb[state.view]) { drawBars(true); renderBarsLegend(null); }
   } catch (e) {
     state.err = e.message;
   }
@@ -1390,10 +1458,11 @@ $('#viewTabs').addEventListener('click', async (e) => {
   const daily = state.view === 'daily';
   setViewControls();
   renderStats();
-  if (state.view === 'k5') {
+  if (KV[state.view]) {
+    const v = state.view;
     clear(main, mainReg); clear(sub, subReg);
-    if (state.k5) { drawK5(); renderK5Legend(null); } else showChartMsg('載入中…');
-    await loadK5(state.symbol);
+    if (getKB(v)) { drawBars(); renderBarsLegend(null); } else showChartMsg('載入中…');
+    if (v === 'k5' || !state.kb[v] || Date.now() - state.kb[v].at > 60000) await loadBars(v);
   } else if (daily) {
     if (state.bars.length) hideChartMsg();
     drawDaily(); setRange(); renderLegend(null);
@@ -1402,6 +1471,13 @@ $('#viewTabs').addEventListener('click', async (e) => {
     if (state.intra) drawIntraday(); else showChartMsg('載入中…');
     await loadIntraday();
   }
+});
+$('#kRanges').addEventListener('click', (e) => {
+  const t = e.target.closest('button');
+  if (!t || !KV[state.view]) return;
+  state.kRange[state.view] = +t.dataset.n;
+  $('#kRanges').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === t));
+  drawBars();
 });
 $('#overlays').addEventListener('change', () => {
   drawView();

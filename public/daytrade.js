@@ -56,12 +56,13 @@ export function dayTradeStats(bars, { quote = null, orbBars = 3 } = {}) {
   const orbPos = orb ? (price > orb.high ? 'above' : price < orb.low ? 'below' : 'inside') : null;
   const piv = pb.length ? floorPivots(prevHigh, prevLow, pb.at(-1).close) : null;
 
-  // 量比：到目前為止的成交量，對比前幾天「同一時段」（開盤後同樣根數）的平均
-  const n = tb.length, cum = (list) => list.slice(0, n).reduce((a, b) => a + b.volume, 0);
-  const past = days.slice(0, -1).filter((d) => d.bars.length >= n).map((d) => cum(d.bars));
+  // 量比：到目前為止的成交量，對比前幾天「同一時段」（開盤後同樣根數）的平均。
+  // 歷史 5 分 K 的第一根沒有開盤集合競價的量、今天的即時資料有，兩邊都不算第一根才公平
+  const n = tb.length, sum = (list) => list.reduce((a, b) => a + b.volume, 0);
+  const past = days.slice(0, -1).filter((d) => d.bars.length >= n).map((d) => sum(d.bars.slice(1, n)));
   const avgPast = past.length ? past.reduce((a, v) => a + v, 0) / past.length : null;
-  const volToday = cum(tb);
-  const volRatio = avgPast ? volToday / avgPast : null;
+  const volToday = sum(tb);
+  const volRatio = n >= 2 && avgPast ? sum(tb.slice(1)) / avgPast : null;
 
   // 5 分 K 指標：用 5 天連續的 K 棒計算，取最後一根
   const ind = compute(bars);
