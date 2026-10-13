@@ -1,4 +1,4 @@
-import { compute, crossed, mergeLive, relativeSeries, relativeReturn, bookPressure, applyQuoteToPeriod } from './indicators.js';
+import { compute, crossed, mergeLive, relativeSeries, relativeReturn, bookPressure, applyQuoteToPeriod, twTick } from './indicators.js';
 import { renderFundamentals, resetFundamentals } from './fundamentals.js';
 import { renderChips, resetChips } from './chips.js';
 import { renderNews, resetNews, sentimentReliable } from './news.js';
@@ -9,7 +9,7 @@ import { analyze } from './ta.js';
 import { renderOverview } from './overview.js';
 import { initAccount, saveWatch, mergeWatch } from './account.js';
 import { initNotes, loadNotes } from './notes.js';
-import { dayTradeStats, vwapSeries } from './daytrade.js';
+import { dayTradeStats, vwapSeries, dayTradeChecks } from './daytrade.js';
 
 // 綜合評語用到所有區塊的資料，任何一塊更新（含即時報價）都重算
 function refreshSummary() {
@@ -418,12 +418,12 @@ async function loadK5(sym) {
 function renderDT() {
   const k = state.k5, grid = $('#dtGrid');
   $('#dtCardAsOf').textContent = '';
-  if (!k) { grid.innerHTML = '<p class="f-sum">載入中…</p>'; $('#dtElig').innerHTML = ''; return; }
+  if (!k) { grid.innerHTML = '<p class="f-sum">載入中…</p>'; $('#dtElig').innerHTML = ''; $('#dtChecks').hidden = true; return; }
   const q = state.quotes.get(state.symbol);
   const s = state.dt = k.bars?.length ? dayTradeStats(k.bars, { quote: q }) : null;
   const el = k.eligibility;
   $('#dtElig').innerHTML = !el ? '' : !el.ok ? '<span class="q-flag risk">不能現股當沖</span>'
-    : el.sellFirst ? '<span class="q-flag info">可現股當沖</span>' : '<span class="q-flag warn">暫停先賣後買</span>';
+    : el.sellFirst ? '<span class="q-flag info" title="依證交所／櫃買中心公告，這檔在現股當沖名單上，規則上可以當日沖銷；不代表適合當沖">符合當沖資格</span>' : '<span class="q-flag warn" title="可以先買後賣，但暫停先賣後買">暫停先賣後買</span>';
   if (!s) { grid.innerHTML = `<p class="f-sum f-err">${esc(k.error || '沒有 5 分 K 資料')}</p>`; return; }
   const tw = isTwSym(state.symbol), f = (v) => fp(v, s.price, tw);
   $('#dtCardAsOf').textContent = s.live ? `${s.day.slice(5).replace('-', '/')} 盤中` : `以 ${s.day.slice(5).replace('-', '/')} 的資料`;
@@ -464,6 +464,24 @@ function renderDT() {
   const dtTotal = dtr && state.bars.find((b) => b.time === dtr.date)?.volume;
   if (dtr && fin(dtTotal) && dtTotal > 0) tiles.push(tile('前一日當沖比率', `${(dtr.volume / dtTotal * 100).toFixed(1)}%`, `${dtr.date.slice(5).replace('-', '/')}：當沖 ${fv(dtr.volume)} 張／成交 ${fv(dtTotal)} 張`, dtr.volume / dtTotal >= 0.4 ? 'warn' : ''));
   grid.innerHTML = tiles.join('');
+  renderDTChecks(s, q, el, bp, dtr && fin(dtTotal) && dtTotal > 0 ? dtr.volume / dtTotal : null);
+}
+// 當沖條件檢查（只有台股）：資格、處置／注意、流動性、波動、跳動成本、掛單厚度、當沖擁擠度
+function renderDTChecks(s, q, el, bp, dtRatio) {
+  const box = $('#dtChecks');
+  if (!isTwSym(state.symbol)) { box.hidden = true; return; }
+  const price = q?.price ?? s.price;
+  const list = dayTradeChecks({
+    daily: state.bars, price, tick: fin(price) ? twTick(price) : null,
+    book: bp && (q?.marketState === 'open' || s.live) ? bp : null,
+    eligibility: el, events: state.events?.events ?? [], dtRatio,
+  });
+  if (!list.length) { box.hidden = true; return; }
+  const n = (v) => list.filter((x) => x.ok === v).length;
+  $('#dtChkSum').innerHTML = `${list.length} 項中：<b class="c-ok">${n(true)} 項符合</b>、<b class="c-mid">${n(null)} 項留意</b>、<b class="c-bad">${n(false)} 項不符合</b>`;
+  const icon = { true: ['c-ok', '✓', '符合'], null: ['c-mid', '！', '留意'], false: ['c-bad', '✕', '不符合'] };
+  $('#dtChkList').innerHTML = list.map((x) => { const [c, i, t] = icon[x.ok]; return `<li class="${c}"><span class="chk-i" aria-label="${t}">${i}</span><b>${esc(x.label)}</b><span>${esc(x.text)}</span></li>`; }).join('');
+  box.hidden = false;
 }
 // 其他週期的 K 線：K 棒、成交量、均線、副圖；5 分 K 另畫當天的成交均價與開盤區間、昨高低
 function drawBars(keep = false) {
@@ -983,6 +1001,7 @@ async function loadEvents(sym, seq) {
   } catch { return; }
   renderFlags();
   refreshSummary();
+  if (state.k5) renderDT(); // 當沖條件檢查要看是否為處置／注意股
 }
 function renderFlags() {
   const ev = state.events?.events ?? [];
@@ -1162,6 +1181,7 @@ async function selectSymbol(sym) {
     await loadIntraday();
   }
   renderSignals(); renderStats();
+  if (state.k5) renderDT(); // 當沖比率與條件檢查要用日 K
   // 基本面、籌碼比 K 線先回來時，補算需要股價的部分（法說會反應、成交量占比）
   if (state.fund) renderFund();
   if (state.chips) renderChipsNow();

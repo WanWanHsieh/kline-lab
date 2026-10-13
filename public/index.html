@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@900&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="app.css?v=20261013b">
+<link rel="stylesheet" href="app.css?v=20261013c">
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -187,7 +187,12 @@
       <span class="dt-elig" id="dtElig"></span>
     </header>
     <div class="dt-grid" id="dtGrid"><p class="f-sum">載入中…</p></div>
-    <p class="f-note">依 5 分 K（Yahoo，約延遲數十秒）與即時報價計算，可切到上方「5分」看圖。成交均價是今天所有成交的平均價格；開盤區間是開盤後前 15 分鐘的高低點；樞紐點用昨天的高、低、收算出，常被拿來當盤中參考價位；量比是到目前為止的成交量對比前幾天同一時段。這些是描述盤中狀態的數字，不是買賣建議。</p>
+    <section class="dt-checks" id="dtChecks" aria-labelledby="dtChkTitle" hidden>
+      <h3 id="dtChkTitle">當沖條件檢查 <small>依一般當沖者常看的門檻逐項列出，不是買賣建議</small></h3>
+      <p class="dt-chk-sum" id="dtChkSum"></p>
+      <ul id="dtChkList"></ul>
+    </section>
+    <p class="f-note">台股當天的分 K 用 Yahoo 台股的即時分鐘資料（約每 15～30 秒更新），之前的日子用 Yahoo 歷史資料；可切到上方「5分」看圖。成交均價是今天所有成交的平均價格；開盤區間是開盤後前 15 分鐘的高低點；樞紐點用昨天的高、低、收算出，常被拿來當盤中參考價位；量比是到目前為止的成交量對比前幾天同一時段。這些是描述盤中狀態的數字，不是買賣建議。</p>
   </section>
 
   <section class="card ta jump-to" id="secTA" aria-labelledby="taTitle">
@@ -414,6 +419,6 @@
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script type="module" src="app.js?v=20261013b"></script>
+<script type="module" src="app.js?v=20261013c"></script>
 </body>
 </html>

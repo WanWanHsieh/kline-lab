@@ -83,3 +83,50 @@ export function dayTradeStats(bars, { quote = null, orbBars = 3 } = {}) {
     ind,
   };
 }
+
+// ---------- 當沖條件檢查 ----------
+// 一趟當沖（一買一賣）的成本：手續費 0.1425% × 2（未打折）＋現股當沖證交稅 0.15%
+export const DT_COST = 0.001425 * 2 + 0.0015;
+
+// 依一般當沖者常看的門檻逐項標示：ok = true 符合、null 留意、false 不符合。只描述條件，不是建議
+export function dayTradeChecks({ daily = [], price = null, tick = null, book = null, eligibility = null, events = [], dtRatio = null } = {}) {
+  const out = [];
+  const add = (key, label, ok, text) => out.push({ key, label, ok, text });
+  const pc = (x, d = 1) => `${(x * 100).toFixed(d)}%`;
+
+  if (eligibility) {
+    add('elig', '當沖資格', !eligibility.ok ? false : eligibility.sellFirst ? true : null,
+      !eligibility.ok ? '不在證交所／櫃買中心的現股當沖名單上，不能當沖'
+        : eligibility.sellFirst ? '在現股當沖名單上，先買後賣、先賣後買都可以' : '可以先買後賣，但暫停先賣後買');
+  }
+  const risky = (events || []).filter((e) => e.kind === 'disposal' || e.kind === 'notice');
+  add('risk', '處置／注意', risky.length ? false : true,
+    risky.length ? `目前是${[...new Set(risky.map((e) => e.label + '股'))].join('、')}，撮合變慢或交易異常，風險較高` : '沒有被列為處置股或注意股');
+
+  const last = daily.slice(-21);
+  if (last.length >= 6) {
+    const vols = last.slice(1).map((b) => b.volume).filter(fin);
+    const avgVol = vols.reduce((a, v) => a + v, 0) / vols.length;
+    add('liq', '流動性', avgVol >= 3000 ? true : avgVol >= 1000 ? null : false,
+      `近 ${vols.length} 日平均成交 ${Math.round(avgVol).toLocaleString('zh-TW')} 張` + (avgVol < 1000 ? '，量小，進出容易買不到或賣不掉' : avgVol < 3000 ? '，量普通，大單可能會影響價格' : '，量充足'));
+    const amps = last.slice(1).map((b, i) => (b.high - b.low) / last[i].close).filter(fin);
+    const amp = amps.reduce((a, v) => a + v, 0) / amps.length;
+    add('vol', '波動', amp >= 0.02 ? true : amp >= 0.01 ? null : false,
+      `近 ${amps.length} 日平均振幅 ${pc(amp, 2)}，約是一趟當沖成本（${pc(DT_COST, 3)}）的 ${(amp / DT_COST).toFixed(1)} 倍` + (amp < 0.01 ? '，波動小，扣掉成本後空間有限' : ''));
+  }
+  if (fin(price) && fin(tick) && price > 0) {
+    const tp = tick / price;
+    add('tick', '跳動成本', tp <= 0.001 ? true : tp <= 0.003 ? null : false,
+      `一檔 ${tick} 元，約佔股價 ${pc(tp, 2)}` + (tp > 0.003 ? '，低價股跳一檔的比例大，買賣價差成本高' : ''));
+  }
+  if (book && (book.bid || book.ask)) {
+    const thin = Math.min(book.bid, book.ask);
+    add('depth', '掛單厚度', thin >= 100 ? true : thin >= 20 ? null : false,
+      `五檔委買 ${Math.round(book.bid).toLocaleString('zh-TW')} 張、委賣 ${Math.round(book.ask).toLocaleString('zh-TW')} 張` + (thin < 20 ? '，掛單很薄，容易滑價' : ''));
+  }
+  if (fin(dtRatio)) {
+    add('crowd', '當沖擁擠度', dtRatio < 0.4 ? true : dtRatio < 0.6 ? null : false,
+      `前一日當沖比率 ${pc(dtRatio)}` + (dtRatio >= 0.6 ? '，當沖的人很多，多空互殺、波動可能很劇烈' : dtRatio >= 0.4 ? '，當沖的人偏多' : ''));
+  }
+  return out;
+}

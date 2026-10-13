@@ -174,3 +174,25 @@ test('parseTwMinutes 時間改成分鐘開始、略過空值；aggregateMinutes 
   assert.deepEqual(k5[0], { time: open + 28800, day: '2026-10-13', open: 2500, high: 2510, low: 2500, close: 2505, volume: 3920 });
   assert.equal(k5[1].time, open + 28800 + 300);
 });
+
+test('parseDaily 用 fill 補收盤是空值的日子', () => {
+  const day = (d) => Date.parse(`${d}T01:00:00Z`) / 1000;
+  const r = {
+    meta: { gmtoffset: 28800 },
+    timestamp: [day('2026-10-08'), day('2026-10-12'), day('2026-10-13')],
+    indicators: { quote: [{ open: [2550, 2510, 2500], high: [2575, 2550, 2510], low: [2550, 2510, 2495], close: [2550, null, null], volume: [1, 2, 3] }] },
+  };
+  const bars = parseDaily(r, { fill: new Map([['2026-10-12', 2540]]) });
+  assert.deepEqual(bars.map((b) => `${b.time} ${b.close}`), ['2026-10-08 2550', '2026-10-12 2540']);
+});
+
+test('parseDaily 整列空值時用 fill 的整根 K 棒補上', () => {
+  const day = (d) => Date.parse(`${d}T01:00:00Z`) / 1000;
+  const r = {
+    meta: { gmtoffset: 28800 },
+    timestamp: [day('2026-10-08'), day('2026-10-12')],
+    indicators: { quote: [{ open: [2550, null], high: [2575, null], low: [2550, null], close: [2550, null], volume: [1000, null] }] },
+  };
+  const bars = parseDaily(r, { lotSize: 1000, fill: new Map([['2026-10-12', { open: 2510, high: 2550, low: 2510, close: 2540, volume: 23556 }]]) });
+  assert.deepEqual(bars.at(-1), { time: '2026-10-12', open: 2510, high: 2550, low: 2510, close: 2540, volume: 23556 });
+});

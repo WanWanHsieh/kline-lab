@@ -45,3 +45,15 @@ test('dayTradeEligibility 依證交所／櫃買清單判斷能否當沖', () => 
   assert.deepEqual(dayTradeEligibility('5475', twse, tpex), { ok: false, sellFirst: false });
   assert.equal(dayTradeEligibility('5475', twse, null), null); // 清單沒抓齊時不下判斷
 });
+
+test('dayTradeChecks 依門檻標示符合、留意、不符合', async () => {
+  const { dayTradeChecks, DT_COST } = await import('../public/daytrade.js');
+  assert.ok(Math.abs(DT_COST - 0.00435) < 1e-12);
+  const daily = Array.from({ length: 21 }, (_, i) => ({ close: 100, high: 102, low: 99, volume: 5000 + i }));
+  const c = dayTradeChecks({ daily, price: 63.7, tick: 0.1, book: { bid: 36, ask: 40 }, eligibility: { ok: true, sellFirst: true }, events: [], dtRatio: 0.65 });
+  const by = Object.fromEntries(c.map((x) => [x.key, x.ok]));
+  assert.deepEqual(by, { elig: true, risk: true, liq: true, vol: true, tick: null, depth: null, crowd: false });
+  const r = dayTradeChecks({ eligibility: { ok: false, sellFirst: false }, events: [{ kind: 'disposal', label: '處置' }] });
+  assert.deepEqual(r.map((x) => x.ok), [false, false]);
+  assert.match(r[1].text, /處置股/);
+});
