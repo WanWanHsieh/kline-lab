@@ -10,6 +10,7 @@ import { renderOverview } from './overview.js';
 import { initAccount, saveWatch, mergeWatch } from './account.js';
 import { initNotes, loadNotes } from './notes.js';
 import { dayTradeStats, vwapSeries, dayTradeChecks } from './daytrade.js';
+import { positionPlan } from './position.js';
 
 // 綜合評語用到所有區塊的資料，任何一塊更新（含即時報價）都重算
 function refreshSummary() {
@@ -221,6 +222,7 @@ function renderTA() {
     $('#taAsOf').textContent = q?.date ? `依 ${q.date} ${q.time ?? ''} 價格` : `依 ${state.bars.at(-1).time} 收盤`;
   }
   applyLevels();
+  renderPos();
 }
 function applyLevels() {
   if (!candle) return;
@@ -1544,7 +1546,7 @@ $('#alertForm').addEventListener('submit', async (e) => {
   if (q && fin(q.price) && below != null && below >= q.price) return toast(`「跌到」要低於現價 ${q.price}`);
   if (above == null && below == null) delete state.alerts[state.symbol];
   else state.alerts[state.symbol] = { above, below, name: q?.name || state.symbol };
-  saveAlerts(); closeAlertForm(); renderAlertBtn();
+  saveAlerts(); closeAlertForm(); renderAlertBtn(); renderPos();
   if (above == null && below == null) return toast('已清除提醒');
   // 通知權限要在使用者按按鈕時才能要求；拒絕或不支援時仍會在網頁上跳出提示
   if ('Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch { /* 不支援 */ } }
@@ -1572,8 +1574,73 @@ function checkAlerts() {
     if (a.above == null && a.below == null) delete state.alerts[sym];
     changed = true;
   }
-  if (changed) { saveAlerts(); renderAlertBtn(); }
+  if (changed) { saveAlerts(); renderAlertBtn(); renderPos(); }
 }
+
+/* ---------- 停損停利參考 ---------- */
+// 成本與張數依代號存在這台裝置：{ 代號: { cost, lots } }
+const positions = store.get('kl-pos', {});
+function renderPos() {
+  const sym = state.symbol, saved = positions[sym] ?? {};
+  if (document.activeElement !== $('#posCost')) $('#posCost').value = saved.cost ?? '';
+  if (document.activeElement !== $('#posLots')) $('#posLots').value = saved.lots ?? '';
+  const q = state.quotes.get(sym), price = q?.price ?? state.bars.at(-1)?.close;
+  // 均線之類的價位是小數：台股調整到最接近的升降單位（實際能成交、也能設提醒的價格）
+  const snap = (v) => { if (!tw0) return v; const t = twTick(v); return +(Math.round(v / t) * t).toFixed(2); };
+  const tw0 = isTwSym(sym), lv = ta?.levels;
+  const levels = lv && { ...lv, supports: lv.supports.map((l) => ({ ...l, price: snap(l.price) })), resistances: lv.resistances.map((l) => ({ ...l, price: snap(l.price) })), yearHigh: lv.yearHigh };
+  const plan = levels ? positionPlan({ symbol: sym, price, cost: saved.cost, lots: saved.lots ?? 1, levels }) : null;
+  if (!plan) {
+    $('#posNow').textContent = state.bars.length ? '歷史資料不足，算不出支撐與壓力。' : '載入中…';
+    $('#posTable').innerHTML = '';
+    return;
+  }
+  const tw = isTwSym(sym), f = (v) => fp(v, price, tw);
+  const money = (v) => `<b class="${tone(v)}">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('zh-TW')} 元</b>`;
+  if (plan.has) {
+    const lots = saved.lots ?? 1;
+    $('#posNow').innerHTML = `成本 ${f(saved.cost)} × ${lots} 張，現價 ${f(price)}：若現在賣出約 ${money(plan.now.amount)}（<span class="${tone(plan.now.rate)}">${pct(plan.now.rate, 2)}</span>，已扣手續費與證交稅）`;
+  } else {
+    $('#posNow').innerHTML = `現價 ${f(price)}。輸入成本價（和張數）就能算出在各價位賣出的損益金額。`;
+  }
+  const alertOf = state.alerts[sym] ?? {};
+  $('#posTable').innerHTML = `<thead><tr><th>參考</th><th>價位</th><th>距現價</th>${plan.has ? '<th>在此賣出</th>' : ''}<th>提醒</th></tr></thead><tbody>`
+    + plan.rows.map((r) => {
+      const side = r.price > price ? 'above' : 'below';
+      const on = alertOf[side] === r.price;
+      return `<tr class="pos-${r.side}"><td><span class="pos-tag">${r.side === 'profit' ? '停利' : '停損'}</span>${esc(r.label)}</td><td>${f(r.price)}</td><td class="${tone(r.dist)}">${pct(r.dist, 2)}</td>`
+        + (plan.has ? `<td>${money(r.amount)}<small> ${pct(r.rate, 2)}</small></td>` : '')
+        + `<td><button type="button" class="btn sm pos-alert" data-p="${r.price}" data-side="${side}" aria-pressed="${on}">${on ? '已設定' : '設提醒'}</button></td></tr>`;
+    }).join('') + '</tbody>';
+}
+$('#posForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const cost = parseFloat($('#posCost').value), lots = parseFloat($('#posLots').value);
+  if (!fin(cost) || cost <= 0) return toast('請輸入成本價');
+  positions[state.symbol] = { cost, ...(fin(lots) && lots > 0 ? { lots } : {}) };
+  store.set('kl-pos', positions);
+  $('#posCost').blur(); $('#posLots').blur();
+  renderPos();
+});
+$('#posClear').addEventListener('click', () => {
+  delete positions[state.symbol];
+  store.set('kl-pos', positions);
+  renderPos();
+});
+// 一鍵把參考價位設成到價提醒（與「設定提醒」共用；高於現價設在「漲到」、低於現價設在「跌到」）
+$('#posTable').addEventListener('click', async (e) => {
+  const b = e.target.closest('.pos-alert');
+  if (!b) return;
+  const sym = state.symbol, price = +b.dataset.p, side = b.dataset.side;
+  const a = state.alerts[sym] ?? { above: null, below: null, name: state.quotes.get(sym)?.name || sym };
+  if (a[side] === price) a[side] = null; else a[side] = price;
+  if (a.above == null && a.below == null) delete state.alerts[sym]; else state.alerts[sym] = a;
+  saveAlerts(); renderAlertBtn(); renderPos();
+  if (a[side] === price) {
+    if ('Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch { /* 不支援 */ } }
+    toast(`已設定提醒：${side === 'above' ? '漲到' : '跌到'} ${price}`);
+  } else toast('已取消這個提醒');
+});
 
 let toastTimer;
 function toast(msg) {

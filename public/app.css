@@ -460,3 +460,14 @@ ul.news{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
   .note-form{flex-direction:column;align-items:stretch}
   .note-form .btn{align-self:flex-end}
 }
+
+/* 停損停利參考 */
+.pos{padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.pos-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:13px}
+.pos-form input{width:110px;font-size:16px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+.pos-tag{display:inline-block;font-size:11px;border-radius:4px;padding:0 5px;margin-right:6px;border:1px solid var(--line);color:var(--muted)}
+.pos-profit .pos-tag{border-color:var(--accent);color:var(--accent)}
+.pos-stop .pos-tag{border-color:var(--warn);color:var(--warn)}
+.pos-table small{color:var(--muted);margin-left:4px}
+.pos-alert[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+@media (max-width:600px){.pos{padding:14px}.pos-form input{width:96px}}
