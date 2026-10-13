@@ -118,6 +118,15 @@ export function buildPoints(ctx) {
     const L = hd.at(-1), P = hd.at(-21), d = L.ratio - P.ratio;
     if (Math.abs(d) >= 1) add(d > 0 ? 'pos' : 'neg', '籌碼', `外資持股比例近 20 日${d > 0 ? '增加' : '減少'} ${Math.abs(d).toFixed(2)} 個百分點（${P.ratio.toFixed(2)}% → ${L.ratio.toFixed(2)}%）`);
   }
+  // 當沖比率：最近一天 4 成以上才提
+  const dt = ctx.chips?.daytrade?.data ?? [];
+  if (dt.length) {
+    const L = dt.at(-1), total = bars.find((b) => b.time === L.date)?.volume;
+    if (fin(total) && total > 0 && L.volume / total >= 0.4) add('evt', '當沖', `${L.date.slice(5).replace('-', '/')} 當沖比率 ${(L.volume / total * 100).toFixed(0)}%，短線投機成分高，波動可能較大`);
+  }
+  // ETF 折溢價：超過 ±1% 才提
+  const nav = ctx.etf?.nav;
+  if (nav && fin(nav.premium) && Math.abs(nav.premium) >= 0.01) add('evt', nav.premium > 0 ? '溢價' : '折價', `市價比預估淨值${nav.premium > 0 ? '高' : '低'} ${(Math.abs(nav.premium) * 100).toFixed(2)}%${nav.premium > 0 ? '，現在買進等於多付錢' : '，現在賣出會少拿錢'}`);
   // 借券賣出餘額：近 20 日增加 30% 以上，且餘額超過 1 天的平均成交量才提
   const sd = ctx.chips?.sbl?.data ?? [];
   if (sd.length >= 21) {

@@ -126,3 +126,18 @@ test('parseMisOhlc / parseTaifexTicks 轉成時:分，夜盤跨午夜加一天',
   assert.equal(night[1].price, 101);
   assert.deepEqual(parseTaifexTicks({}), []);
 });
+
+test('parseDaily 最新一天缺收盤時，用同一天 meta 的最後成交補上', () => {
+  const day = (d) => Date.parse(`${d}T01:00:00Z`) / 1000;
+  const r = {
+    meta: { gmtoffset: 28800, regularMarketPrice: 2540, regularMarketTime: day('2026-10-12') + 16200 },
+    timestamp: [day('2026-10-08'), day('2026-10-12')],
+    indicators: { quote: [{ open: [2550, 2510], high: [2575, 2550], low: [2550, 2510], close: [2550, null], volume: [20325120, 22485758] }] },
+  };
+  const bars = parseDaily(r, { lotSize: 1000 });
+  assert.equal(bars.length, 2);
+  assert.deepEqual(bars[1], { time: '2026-10-12', open: 2510, high: 2550, low: 2510, close: 2540, volume: 22486 });
+  // meta 是別天的就不補
+  r.meta.regularMarketTime = day('2026-10-08');
+  assert.equal(parseDaily(r, { lotSize: 1000 }).length, 1);
+});

@@ -240,6 +240,23 @@ function renderHolding(ctx) {
 }
 const alpha = (c, a) => (/^#[0-9a-f]{6}$/i.test(c) ? c + a : c);
 
+/* ---------- 當沖比率 ---------- */
+function renderDayTrade(ctx) {
+  const res = ctx.chips?.daytrade, sum = $('#dtSum');
+  $('#dtAsOf').textContent = '';
+  const vol = new Map((ctx.bars || []).map((b) => [b.time, b.volume]));
+  const rows = (res?.data || []).map((r) => ({ ...r, total: vol.get(r.date) })).filter((r) => fin(r.total) && r.total > 0);
+  if (res?.error || !rows.length) {
+    sum.innerHTML = `<span class="f-err">${esc(res?.error || '沒有當沖資料（部分股票不能當沖）')}</span>`;
+    return;
+  }
+  const L = rows.at(-1), ratio = L.volume / L.total;
+  const last20 = rows.slice(-20), avg = last20.reduce((a, r) => a + r.volume / r.total, 0) / last20.length;
+  $('#dtAsOf').textContent = asOfText(res, L.date);
+  sum.innerHTML = `當沖比率 <b>${(ratio * 100).toFixed(1)}%</b>（當沖 ${fv(L.volume)} 張／成交 ${fv(L.total)} 張），近 ${last20.length} 個交易日平均 ${(avg * 100).toFixed(1)}%。`
+    + (ratio >= 0.4 ? ' <span class="f-err">比率偏高，短線投機成分多，股價波動可能較大。</span>' : '');
+}
+
 /* ---------- 本益比河流圖 ---------- */
 function renderRiver(ctx) {
   const res = ctx.chips?.river, sum = $('#riverSum'), el = $('#riverChart'), legend = $('#riverLegend');
@@ -321,7 +338,7 @@ export function renderChips(ctx) {
     bound = true;
   }
   if (!ctx.chips) {
-    ['#valSum', '#instSum', '#marginSum', '#holdSum'].forEach((s) => { $(s).textContent = ctx.error || '載入中…'; });
+    ['#valSum', '#instSum', '#marginSum', '#holdSum', '#dtSum'].forEach((s) => { $(s).textContent = ctx.error || '載入中…'; });
     $('#holdLegend').innerHTML = '';
     $('#valTiles').innerHTML = ''; $('#instTable').innerHTML = '';
     ['valChart', 'instChart', 'riverChart', 'holdChart'].forEach(clearChart);
@@ -334,5 +351,6 @@ export function renderChips(ctx) {
   renderInstitutional(ctx);
   renderMargin(ctx);
   renderHolding(ctx);
+  renderDayTrade(ctx);
   renderRiver(ctx);
 }

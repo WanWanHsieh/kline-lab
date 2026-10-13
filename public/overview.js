@@ -13,6 +13,7 @@ const COLS = [
   { key: 'symbol', label: '股票', val: (r) => r.symbol },
   { key: 'price', label: '股價', val: (r) => r.price },
   { key: 'changePct', label: '漲跌', val: (r) => r.changePct },
+  { key: 'hl', label: '今天發生什麼', val: (r) => r.highlights?.length || null },
   { key: 'trend', label: '均線', val: (r) => ({ bull: 1, mixed: 0, bear: -1 }[r.trend] ?? null) },
   { key: 'rsi', label: 'RSI', val: (r) => r.rsi },
   { key: 'ret20', label: '近 20 日', val: (r) => r.ret20 },
@@ -38,6 +39,7 @@ function cell(r, key) {
     case 'foreign20':
       if (!fin(r.foreign20)) return '—';
       return `<span class="${tone(r.foreign20)}">${r.foreign20 > 0 ? '+' : ''}${fv(r.foreign20)}</span>${Math.abs(r.foreignStreak) >= 3 ? `<small>連 ${Math.abs(r.foreignStreak)} 日${r.foreignStreak > 0 ? '買' : '賣'}</small>` : ''}`;
+    case 'hl': return r.highlights?.length ? `<span class="hls">${r.highlights.map((h) => `<span class="hl ${esc(h.tone)}">${esc(h.text)}</span>`).join('')}</span>` : '<small>—</small>';
     default: return '';
   }
 }
@@ -64,7 +66,7 @@ function render(ctx) {
     rows.map((r) => `<tr data-s="${esc(r.symbol)}" class="${r.symbol === ctx.current ? 'latest' : ''}">${COLS.map((c) => `<td>${cell(r, c.key)}</td>`).join('')}</tr>`).join('')
   }</tbody></table>`;
   const at = new Date(ctx.fetchedAt).toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' });
-  note.textContent = `點表頭可排序，點一列可切換到該股票。股價即時更新；其他欄位更新於 ${at}。本益比位置為近 5 年百分位，美股沒有本益比、營收與法人資料。`;
+  note.textContent = `點表頭可排序，點一列可切換到該股票。股價即時更新；其他欄位更新於 ${at}。本益比位置為近 5 年百分位，美股沒有本益比、營收與法人資料。「今天發生什麼」列出當天的均線交叉、爆量、60 日新高低、法人連續買賣超、處置／注意股與 7 天內的除權息、股東會。`;
 }
 
 export function renderOverview(ctx) {

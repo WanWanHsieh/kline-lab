@@ -315,6 +315,27 @@ dialog.auth .f-note{margin:0 0 14px}
 .jump-links button:hover{border-color:var(--accent);color:var(--accent)}
 .jump-to{scroll-margin-top:56px}
 @media (max-width:600px){.jump{gap:8px}.jump-px{font-size:12px}.jump-links button{padding:5px 10px}}
+/* 當沖指標 */
+.dt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.dt-tile{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;background:var(--soft);min-width:0}
+.dt-tile.up{border-left-color:var(--up)} .dt-tile.down{border-left-color:var(--down)} .dt-tile.warn{border-left-color:var(--warn)}
+.dt-k{font-size:12px;color:var(--muted)}
+.dt-tile > b{font-size:17px;display:flex;flex-wrap:wrap;gap:2px 8px}
+.dt-tile .pv{font-size:12.5px;font-weight:500}
+.dt-n{font-size:12px;color:var(--muted)}
+.dt-elig .q-flag{cursor:default}
+/* 區塊收合 */
+.fold{margin-left:auto;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:1px 10px;font-size:12px;cursor:pointer}
+.fold:hover{color:var(--accent);border-color:var(--accent)}
+.card.folded > :not(header){display:none !important}
+/* ETF 成分股比重條 */
+.etf-w{background:linear-gradient(to left, color-mix(in srgb, var(--accent) 18%, transparent) var(--w), transparent var(--w))}
+.idx .muted{color:var(--muted)}
+/* 自選股總覽：今天發生什麼 */
+.hls{display:flex;flex-wrap:wrap;gap:4px;min-width:180px;white-space:normal;justify-content:flex-start}
+.hl{font-size:11.5px;border-radius:4px;padding:0 6px;border:1px solid var(--line);white-space:nowrap}
+.hl.up{border-color:var(--up);color:var(--up)} .hl.down{border-color:var(--down);color:var(--down)}
+.hl.warn{border-color:var(--warn);color:var(--warn)} .hl.info{border-color:var(--accent);color:var(--accent)}
 /* 觀察筆記 */
 .note-form{display:flex;gap:8px;align-items:flex-end}
 .note-form textarea{flex:1;min-width:0;font:inherit;font-size:16px;line-height:1.5;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);resize:vertical}

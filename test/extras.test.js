@@ -1,0 +1,70 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseEtfNav, parseHoldings } from '../lib/etf.js';
+import { parseFuturesOI } from '../lib/market.js';
+import { buildDayTrade } from '../lib/fundamentals.js';
+import { buildEvents } from '../lib/events.js';
+import { barHighlights } from '../lib/overview.js';
+
+test('parseEtfNav 取折溢價與單位數，單位數異常時當作沒有', () => {
+  const j = { a1: [{ msgArray: [{ a: '0050', c: 22307000000, d: 56000000, e: 114.8, f: 114.47, g: 0.29, h: 114.67, i: '20261012', j: '13:31:00' }, { a: '006208', c: 1, d: 0, e: 263.15, f: 262.25, g: 0.34, i: '20261012' }] }] };
+  const r = parseEtfNav(j, '0050');
+  assert.equal(r.nav, 114.47);
+  assert.ok(Math.abs(r.premium - 0.0029) < 1e-12);
+  assert.equal(r.date, '2026-10-12');
+  assert.equal(parseEtfNav(j, '006208').units, null);
+  assert.equal(parseEtfNav(j, '9999'), null);
+});
+
+test('parseHoldings 代號換成中文名稱', () => {
+  const j = { quoteSummary: { result: [{ topHoldings: { stockPosition: { raw: 0.99 }, holdings: [{ symbol: '2330.TW', holdingName: 'TSMC', holdingPercent: { raw: 0.57 } }, { symbol: 'AAPL', holdingName: 'Apple', holdingPercent: { raw: 0.01 } }] } }] } };
+  const r = parseHoldings(j, new Map([['2330', '台積電']]));
+  assert.deepEqual(r.holdings.map((h) => h.name), ['台積電', 'Apple']);
+  assert.equal(parseHoldings({}, new Map()), null);
+});
+
+test('parseFuturesOI 只取臺股期貨的三大法人未平倉', () => {
+  const rows = [
+    { Date: '20261008', ContractCode: '臺股期貨', Item: '外資及陸資', 'OpenInterest(Net)': '-83194', 'TradingVolume(Net)': '-4048' },
+    { Date: '20261008', ContractCode: '臺股期貨', Item: '投信', 'OpenInterest(Net)': '76339', 'TradingVolume(Net)': '71' },
+    { Date: '20261008', ContractCode: '電子期貨', Item: '外資及陸資', 'OpenInterest(Net)': '5', 'TradingVolume(Net)': '1' },
+  ];
+  const r = parseFuturesOI(rows);
+  assert.equal(r.date, '2026-10-08');
+  assert.equal(r.foreign.oiNet, -83194);
+  assert.equal(r.trust.oiNet, 76339);
+  assert.equal(parseFuturesOI([]), null);
+});
+
+test('buildDayTrade 換算成張並去掉尚未公布的 0', () => {
+  assert.deepEqual(buildDayTrade([{ date: '2026-10-12', Volume: 0 }, { date: '2026-10-08', Volume: 2670000 }]), [{ date: '2026-10-08', volume: 2670 }]);
+});
+
+test('buildEvents 列出 60 天內的股東會', () => {
+  const row = (d) => ({ 公司代號: '1101', '股東常(臨時)會日期-日期': d, '股東常(臨時)會日期-常或臨時': '臨時', '停止過戶起訖日期-起': '1150914', '停止過戶起訖日期-訖': '1151013' });
+  const ev = buildEvents('1101', { twseAgm: [row('1151013'), row('1160301'), row('1150101')] }, '2026-10-12');
+  assert.equal(ev.length, 1);
+  assert.equal(ev[0].title, '股東臨時會');
+  assert.match(ev[0].text, /09\/14～10\/13 停止過戶/);
+});
+
+test('barHighlights 找出當天的均線交叉、爆量與 60 日新高', () => {
+  const bars = [];
+  for (let i = 0; i < 80; i++) bars.push({ close: 100 - i * 0.1, volume: 1000 });
+  bars.push({ close: 120, volume: 5000 }); // 最後一天大漲爆量
+  const t = barHighlights(bars).map((h) => h.text);
+  assert.ok(t.includes('5 日線向上穿過 20 日線'));
+  assert.ok(t.some((x) => x.startsWith('成交量是 20 日均量的 5.0 倍')));
+  assert.ok(t.includes('收盤創 60 日新高'));
+});
+
+test('parseTaifexRows 也能讀期交所的 CSV 格式', async () => {
+  const { parseTaifexRows } = await import('../lib/market.js');
+  const csv = '\uFEFF日期,商品名稱,身份別,多空交易口數淨額,多方未平倉口數,多空未平倉口數淨額\n20261012,臺股期貨,外資及陸資,-1200,5000,-80000\n20261012,臺股期貨,投信,509,79560,76848\n';
+  const r = parseFuturesOI(parseTaifexRows(csv));
+  assert.equal(r.date, '2026-10-12');
+  assert.equal(r.foreign.oiNet, -80000);
+  assert.equal(r.foreign.tradeNet, -1200);
+  assert.equal(r.trust.oiNet, 76848);
+  assert.equal(parseTaifexRows('[{"a":1}]')[0].a, 1);
+});

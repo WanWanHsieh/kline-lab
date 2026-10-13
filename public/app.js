@@ -9,13 +9,14 @@ import { analyze } from './ta.js';
 import { renderOverview } from './overview.js';
 import { initAccount, saveWatch, mergeWatch } from './account.js';
 import { initNotes, loadNotes } from './notes.js';
+import { dayTradeStats, vwapSeries } from './daytrade.js';
 
 // 綜合評語用到所有區塊的資料，任何一塊更新（含即時報價）都重算
 function refreshSummary() {
   renderSummary({
     symbol: state.symbol, quote: state.quotes.get(state.symbol), bars: state.bars, ind: state.ind,
     chips: state.chips, fund: state.fund, news: state.news, longterm: state.longterm,
-    benchBars: state.bench.bars, benchName: state.bench.sym ? benchName() : null, sector: state.sector, events: state.events?.events,
+    benchBars: state.bench.bars, benchName: state.bench.sym ? benchName() : null, sector: state.sector, events: state.events?.events, etf: state.etf,
   });
 }
 
@@ -116,7 +117,7 @@ function baseOpts() {
     layout: { background: { type: 'solid', color: p.panel }, textColor: p.muted, fontFamily: 'IBM Plex Mono, ui-monospace, monospace', fontSize: 11 },
     grid: { vertLines: { color: p.line }, horzLines: { color: p.line } },
     rightPriceScale: { borderColor: p.line, minimumWidth: 72 },
-    timeScale: { borderColor: p.line, rightOffset: 3, timeVisible: state.view === 'intraday', secondsVisible: false },
+    timeScale: { borderColor: p.line, rightOffset: 3, timeVisible: state.view !== 'daily', secondsVisible: false },
     crosshair: { mode: LC.CrosshairMode.Normal },
     localization: { locale: 'zh-TW', dateFormat: 'yyyy-MM-dd' },
   };
@@ -128,7 +129,7 @@ let candle = null; // 日 K 的 K 棒 series，用來放事件標記
 let syncing = false;
 function link(a, b) {
   a.timeScale().subscribeVisibleLogicalRangeChange((r) => {
-    if (syncing || !r || state.view !== 'daily') return;
+    if (syncing || !r || state.view === 'intraday') return;
     syncing = true; b.timeScale().setVisibleLogicalRange(r); syncing = false;
   });
 }
@@ -340,11 +341,170 @@ function drawIntraday() {
   main.timeScale().fitContent();
 }
 
+/* ---------- 5 分 K 與當沖指標 ---------- */
+let k5At = 0;
+// 依目前的圖表模式重畫
+function drawView() {
+  if (state.view === 'daily') keepRange(drawDaily);
+  else if (state.view === 'k5') drawK5(true);
+  else drawIntraday();
+}
+// 各模式能用的疊圖選項：5 分 K 只有 MA5／MA20、開盤區間與昨日高低、成交量；當日走勢只有成交量
+function setViewControls() {
+  const v = state.view;
+  const show = { daily: null, k5: ['o-ma5', 'o-ma20', 'o-lv', 'o-vol'], intraday: ['o-vol'] }[v];
+  document.querySelectorAll('#overlays label').forEach((l) => { const id = l.querySelector('input')?.id; l.hidden = show ? !show.includes(id) : false; });
+  $('#ranges').hidden = v !== 'daily';
+  $('#subWrap').hidden = v === 'intraday';
+  $('#subtabs [data-k="rs"]').hidden = v === 'k5';
+  const lv = $('#o-lv').closest('label');
+  lv.lastChild.textContent = v === 'k5' ? '開盤區間／昨高低' : '支撐壓力';
+}
+async function loadK5(sym) {
+  k5At = Date.now();
+  try {
+    const r = await api(`/api/k5?symbol=${encodeURIComponent(sym)}`);
+    if (sym !== state.symbol) return;
+    state.k5 = r;
+  } catch (e) {
+    if (sym !== state.symbol) return;
+    state.k5 = { bars: [], error: e.message };
+  }
+  renderDT();
+  if (state.view === 'k5') { drawK5(); renderK5Legend(null); }
+}
+function renderDT() {
+  const k = state.k5, grid = $('#dtGrid');
+  $('#dtCardAsOf').textContent = '';
+  if (!k) { grid.innerHTML = '<p class="f-sum">載入中…</p>'; $('#dtElig').innerHTML = ''; return; }
+  const q = state.quotes.get(state.symbol);
+  const s = state.dt = k.bars?.length ? dayTradeStats(k.bars, { quote: q }) : null;
+  const el = k.eligibility;
+  $('#dtElig').innerHTML = !el ? '' : !el.ok ? '<span class="q-flag risk">不能現股當沖</span>'
+    : el.sellFirst ? '<span class="q-flag info">可現股當沖</span>' : '<span class="q-flag warn">暫停先賣後買</span>';
+  if (!s) { grid.innerHTML = `<p class="f-sum f-err">${esc(k.error || '沒有 5 分 K 資料')}</p>`; return; }
+  const tw = isTwSym(state.symbol), f = (v) => fp(v, s.price, tw);
+  $('#dtCardAsOf').textContent = s.live ? `${s.day.slice(5).replace('-', '/')} 盤中` : `以 ${s.day.slice(5).replace('-', '/')} 的資料`;
+  const tile = (label, value, note, t = '') => `<div class="dt-tile ${t}"><span class="dt-k">${label}</span><b class="num">${value}</b><span class="dt-n">${note}</span></div>`;
+  const tiles = [];
+  if (fin(s.vwap)) tiles.push(tile('成交均價', f(s.vwap), `現價在均價${s.vwapDiff >= 0 ? '之上' : '之下'} <b class="${tone(s.vwapDiff)}">${pct(s.vwapDiff)}</b>`, tone(s.vwapDiff)));
+  if (s.orb) {
+    const pos = { above: `<b class="up">已突破高點</b>`, below: `<b class="down">已跌破低點</b>`, inside: '仍在區間內' }[s.orbPos];
+    tiles.push(tile(`開盤區間（前 ${s.orb.minutes} 分）`, `${f(s.orb.high)}／${f(s.orb.low)}`, `現價 ${f(s.price)}，${pos}`, s.orbPos === 'above' ? 'up' : s.orbPos === 'below' ? 'down' : ''));
+  }
+  if (fin(s.gap)) {
+    const g = Math.abs(s.gap) < 0.001 ? '平盤開出' : `${s.gap > 0 ? '開高' : '開低'} ${pct(s.gap)}`;
+    tiles.push(tile('跳空', g, Math.abs(s.gap) < 0.001 ? `昨收 ${f(s.prevClose)}` : s.gapFilled ? `已回補昨收 ${f(s.prevClose)}` : `尚未回補昨收 ${f(s.prevClose)}`, tone(s.gap)));
+  }
+  if (fin(s.volRatio)) tiles.push(tile('量比', `${s.volRatio.toFixed(2)} 倍`, `到目前成交 ${fv(s.volToday)} ${k.volumeUnit}，為前 ${s.volDays} 日同時段平均的 ${s.volRatio.toFixed(2)} 倍`, s.volRatio >= 1.5 ? 'warn' : ''));
+  tiles.push(tile('今日高低', `${f(s.high)}／${f(s.low)}`, `${fin(s.amplitude) ? `振幅 ${(s.amplitude * 100).toFixed(2)}%，` : ''}${fin(s.rangePos) ? `現價位於區間 ${Math.round(s.rangePos * 100)}% 的位置` : ''}`));
+  if (fin(s.prevHigh)) {
+    const pos = s.price > s.prevHigh ? '<b class="up">現價高於昨高</b>' : s.price < s.prevLow ? '<b class="down">現價低於昨低</b>' : '現價在昨日區間內';
+    tiles.push(tile('昨日高低', `${f(s.prevHigh)}／${f(s.prevLow)}`, pos));
+  }
+  if (s.pivots) {
+    const P = s.pivots, lv = [['R2', P.r2], ['R1', P.r1], ['P', P.p], ['S1', P.s1], ['S2', P.s2]];
+    const above = lv.filter(([, v]) => v > s.price).at(-1), below = lv.find(([, v]) => v <= s.price);
+    const pos = !above ? '現價在 R2 之上' : !below ? '現價在 S2 之下' : `現價介於 ${below[0]} 與 ${above[0]} 之間`;
+    tiles.push(tile('樞紐點', lv.map(([k2, v]) => `<span class="pv">${k2} ${f(v)}</span>`).join(''), pos));
+  }
+  {
+    const parts = [];
+    if (s.maTrend) parts.push(`MA5 ${s.maTrend === 'up' ? '<b class="up">在 MA20 之上</b>' : s.maTrend === 'down' ? '<b class="down">在 MA20 之下</b>' : '與 MA20 糾結'}`);
+    if (s.maCross) parts.push(`${s.maCross.dir === 'golden' ? '<b class="up">均線黃金交叉</b>' : '<b class="down">均線死亡交叉</b>'}（${s.maCross.ago ? `${s.maCross.ago} 根前` : '最新一根'}）`);
+    if (s.kdCross) parts.push(`${s.kdCross.dir === 'golden' ? '<b class="up">KD 黃金交叉</b>' : '<b class="down">KD 死亡交叉</b>'}（${s.kdCross.ago ? `${s.kdCross.ago} 根前` : '最新一根'}）`);
+    const kdTxt = fin(s.K) ? `K ${s.K.toFixed(0)}／D ${s.D.toFixed(0)}` : '—';
+    tiles.push(tile('5 分 K 指標', kdTxt + (fin(s.rsi) ? `・RSI ${s.rsi.toFixed(0)}` : ''), parts.join('，') || '均線與 KD 沒有新的交叉', s.maTrend === 'up' ? 'up' : s.maTrend === 'down' ? 'down' : ''));
+  }
+  const bp = q ? bookPressure(q.bids || [], q.asks || []) : null;
+  if (bp) tiles.push(tile('委買委賣', `${fv(bp.bid)}／${fv(bp.ask)}`, bp.buyShare >= 0.6 ? '<b class="up">買方掛單較多</b>' : bp.buyShare <= 0.4 ? '<b class="down">賣方掛單較多</b>' : '買賣掛單相當', ''));
+  const dtr = state.chips?.daytrade?.data?.at(-1);
+  const dtTotal = dtr && state.bars.find((b) => b.time === dtr.date)?.volume;
+  if (dtr && fin(dtTotal) && dtTotal > 0) tiles.push(tile('前一日當沖比率', `${(dtr.volume / dtTotal * 100).toFixed(1)}%`, `${dtr.date.slice(5).replace('-', '/')}：當沖 ${fv(dtr.volume)} 張／成交 ${fv(dtTotal)} 張`, dtr.volume / dtTotal >= 0.4 ? 'warn' : ''));
+  grid.innerHTML = tiles.join('');
+}
+// 5 分 K：K 棒、成交量、MA5／MA20、當天的成交均價；預設顯示最近兩天
+function drawK5(keep = false) {
+  const r = keep ? main.timeScale().getVisibleLogicalRange() : null;
+  clear(main, mainReg); clear(sub, subReg);
+  candle = null;
+  main.applyOptions(baseOpts()); sub.applyOptions(baseOpts());
+  const k = state.k5;
+  if (!k) return;
+  if (!k.bars?.length) { showChartMsg(k.error || '沒有 5 分 K 資料'); return; }
+  hideChartMsg();
+  const s = state.dt ?? dayTradeStats(k.bars, { quote: state.quotes.get(state.symbol) });
+  const B = k.bars, I = s.ind, p = palette(), tw = isTwSym(state.symbol), last = B.at(-1).close;
+  const pf = { type: 'price', precision: dp(last, tw), minMove: 10 ** -dp(last, tw) };
+  const quiet = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
+  const at = (arr) => B.map((b, i) => (fin(arr[i]) ? { time: b.time, value: arr[i] } : { time: b.time }));
+  const vol = $('#o-vol').checked;
+  if (vol) {
+    add(main, mainReg, 'Histogram', { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false }, null)
+      .setData(B.map((b) => ({ time: b.time, value: b.volume, color: (b.close >= b.open ? p.up : p.down) + '55' })));
+    main.priceScale('vol').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+  }
+  main.priceScale('right').applyOptions({ scaleMargins: { top: 0.06, bottom: vol ? 0.22 : 0.06 } });
+  candle = add(main, mainReg, 'Candlestick', {
+    upColor: p.up, downColor: p.down, borderUpColor: p.up, borderDownColor: p.down, wickUpColor: p.up, wickDownColor: p.down, priceFormat: pf,
+  }, null);
+  candle.setData(B.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close })));
+  if ($('#o-ma5').checked) add(main, mainReg, 'Line', { ...quiet, color: p.ma5, lineWidth: 1.5, priceFormat: pf }, null).setData(at(I.ma5));
+  if ($('#o-ma20').checked) add(main, mainReg, 'Line', { ...quiet, color: p.ma20, lineWidth: 1.5, priceFormat: pf }, null).setData(at(I.ma20));
+  // 成交均價只畫當天（每天重新累計）
+  const today = B.findIndex((b) => b.day === s.day);
+  const vw = vwapSeries(B.slice(today));
+  add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 2, lineStyle: 0, priceFormat: pf, title: '均價' }, null)
+    .setData(B.map((b, i) => (i >= today && fin(vw[i - today]) ? { time: b.time, value: vw[i - today] } : { time: b.time })));
+  if ($('#o-lv').checked) {
+    const line = (price, title, color) => fin(price) && candle.createPriceLine({ price, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title });
+    if (s.orb) { line(s.orb.high, '開盤區間高', p.warn); line(s.orb.low, '開盤區間低', p.warn); }
+    line(s.prevHigh, '昨高', p.muted); line(s.prevLow, '昨低', p.muted);
+  }
+  const fixed = () => ({ priceRange: { minValue: 0, maxValue: 100 } });
+  const subK = state.sub === 'rs' ? 'kd' : state.sub;
+  if (subK === 'macd') {
+    add(sub, subReg, 'Histogram', { ...quiet, priceFormat: { type: 'price', precision: 2, minMove: 0.01 } }, null)
+      .setData(B.map((b, i) => { const v = I.macd.hist[i]; return fin(v) ? { time: b.time, value: v, color: v >= 0 ? p.up : p.down } : { time: b.time }; }));
+    add(sub, subReg, 'Line', { ...quiet, color: p.ma5, lineWidth: 1.5 }, null).setData(at(I.macd.dif));
+    add(sub, subReg, 'Line', { ...quiet, color: p.ma20, lineWidth: 1.5 }, null).setData(at(I.macd.dea));
+  } else if (subK === 'rsi') {
+    const r2 = add(sub, subReg, 'Line', { ...quiet, color: p.ma60, lineWidth: 1.5, autoscaleInfoProvider: fixed }, null);
+    r2.setData(at(I.rsi));
+    [70, 30].forEach((v) => r2.createPriceLine({ price: v, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true }));
+  } else {
+    const kk = add(sub, subReg, 'Line', { ...quiet, color: p.ma5, lineWidth: 1.5, autoscaleInfoProvider: fixed }, null);
+    kk.setData(at(I.kd.K));
+    add(sub, subReg, 'Line', { ...quiet, color: p.ma20, lineWidth: 1.5 }, null).setData(at(I.kd.D));
+    [80, 20].forEach((v) => kk.createPriceLine({ price: v, color: p.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true }));
+  }
+  // 預設從前一個交易日開盤顯示到現在；重畫時維持使用者原本的捲動位置
+  const days = [...new Set(B.map((b) => b.day))];
+  const from = r ? null : Math.max(0, B.findIndex((b) => b.day === days.at(-2)));
+  const range = r ?? { from, to: B.length + 3 };
+  syncing = true; main.timeScale().setVisibleLogicalRange(range); sub.timeScale().setVisibleLogicalRange(range); syncing = false;
+}
+function renderK5Legend(time) {
+  const k = state.k5;
+  if (!k?.bars?.length) { $('#legend').innerHTML = ''; $('#sublegend').innerHTML = ''; return; }
+  let i = k.bars.length - 1;
+  if (time != null) { const j = k.bars.findIndex((b) => b.time === time); if (j >= 0) i = j; }
+  const b = k.bars[i], I = state.dt?.ind, tw = isTwSym(state.symbol), f = (v) => fp(v, b.close, tw);
+  const t = new Date(b.time * 1000).toISOString();
+  const ch = b.close - b.open;
+  $('#legend').innerHTML = `<span>${t.slice(5, 10).replace('-', '/')} ${t.slice(11, 16)}</span><span>開 ${f(b.open)}</span><span>高 ${f(b.high)}</span><span>低 ${f(b.low)}</span><span>收 <b class="${tone(ch)}">${f(b.close)}</b></span><span>量 <b>${fv(b.volume)}</b> ${k.volumeUnit}</span>`
+    + (I && fin(I.ma5[i]) ? `<span style="color:var(--ma5)">MA5 ${f(I.ma5[i])}</span>` : '') + (I && fin(I.ma20[i]) ? `<span style="color:var(--ma20)">MA20 ${f(I.ma20[i])}</span>` : '');
+  if (!I) return;
+  const subK = state.sub === 'rs' ? 'kd' : state.sub;
+  $('#sublegend').innerHTML = subK === 'macd' ? `5分 MACD・DIF ${f2(I.macd.dif[i])}・DEA ${f2(I.macd.dea[i])}`
+    : subK === 'rsi' ? `5分 RSI(14) ${f2(I.rsi[i])}` : `5分 KD(9)・K ${f2(I.kd.K[i])}・D ${f2(I.kd.D[i])}`;
+}
+
 function redraw() {
   applySwap();
   if (idxc.open && idxc.series) renderIdxCharts();
   renderChipsNow();
-  if (state.view === 'daily') keepRange(drawDaily); else drawIntraday();
+  drawView();
   renderLegend(null);
   renderTickers();
   renderQuote();
@@ -354,6 +514,7 @@ function redraw() {
 /* ---------- 圖例 ---------- */
 function renderLegend(i) {
   if (state.view === 'intraday') return renderIntraLegend(null);
+  if (state.view === 'k5') return renderK5Legend(null);
   const B = state.bars, I = state.ind;
   if (!B.length) { $('#legend').innerHTML = ''; $('#sublegend').innerHTML = ''; return; }
   if (i == null || i < 0) i = B.length - 1;
@@ -391,6 +552,7 @@ function renderIntraLegend(time) {
 }
 function onMove(param) {
   if (state.view === 'intraday') return renderIntraLegend(param?.time ?? null);
+  if (state.view === 'k5') return renderK5Legend(param?.time ?? null);
   renderLegend(param?.time ? state.idx.get(param.time) : null);
 }
 main.subscribeCrosshairMove(onMove);
@@ -605,8 +767,21 @@ function renderTickers() {
   }).join('') || '<span class="flat" style="font-size:13px">還沒有自選股，搜尋後按「加入自選」。</span>';
 }
 
+// 外資在台指期的未平倉淨部位（期交所，前一交易日盤後），附在指數列最後
+let lastIndices = [];
+async function loadMarket() {
+  try { state.market = (await api('/api/market')).futures; } catch { return; }
+  renderIndices(lastIndices);
+}
+function marketItem() {
+  const f = state.market?.foreign;
+  if (!f || !fin(f.oiNet)) return '';
+  const t = `外資在台指期的未平倉淨部位（${state.market.date ?? ''} 盤後，期交所）。淨空代表外資整體偏向避險或看空，淨多則相反；當日增減 ${f.tradeNet > 0 ? '+' : ''}${fv(f.tradeNet)} 口`;
+  return `<span class="idx" title="${esc(t)}"><span class="n">外資台指期</span><b class="num ${tone(f.oiNet)}">${f.oiNet < 0 ? '淨空' : '淨多'} ${fv(Math.abs(f.oiNet))} 口</b><span class="num muted">${esc((state.market.date ?? '').slice(5).replace('-', '/'))}</span></span>`;
+}
 function renderIndices(list) {
-  $('#indices').innerHTML = list.map((q) => { const d = q.exchange === '期貨' ? 0 : 2; return `<span class="idx"${q.contract ? ` title="${esc(q.contract)}・${esc(q.date || '')} ${esc(q.time || '')}"` : ''}><span class="n">${esc(q.name)}</span><b class="num">${q.price?.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) ?? '—'}</b><span class="num ${tone(q.change)}">${arrow(q.change)} ${q.change == null ? '—' : d ? f2(Math.abs(q.change)) : Math.abs(q.change).toFixed(0)} (${pct(q.changePct)})</span></span>`; }).join('');
+  lastIndices = list;
+  $('#indices').innerHTML = list.map((q) => { const d = q.exchange === '期貨' ? 0 : 2; return `<span class="idx"${q.contract ? ` title="${esc(q.contract)}・${esc(q.date || '')} ${esc(q.time || '')}"` : ''}><span class="n">${esc(q.name)}</span><b class="num">${q.price?.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) ?? '—'}</b><span class="num ${tone(q.change)}">${arrow(q.change)} ${q.change == null ? '—' : d ? f2(Math.abs(q.change)) : Math.abs(q.change).toFixed(0)} (${pct(q.changePct)})</span></span>`; }).join('') + marketItem();
 }
 
 function renderStatus() {
@@ -655,6 +830,7 @@ function miniChartOpts() {
 function renderChipsNow() {
   refreshSummary();
   renderChips({ chips: state.chips, error: state.chipsErr, bars: state.bars, quote: state.quotes.get(state.symbol), palette, chartOpts: miniChartOpts });
+  if (state.k5) renderDT(); // 當沖指標裡的前一日當沖比率來自籌碼資料
 }
 async function loadChips(sym, seq) {
   try {
@@ -671,6 +847,7 @@ async function loadChips(sym, seq) {
 
 function renderLongTermNow() {
   refreshSummary();
+  renderEtf(); // 近 12 個月配息來自長期資料的股利紀錄
   renderLongTerm({ longterm: state.longterm, error: state.longtermErr, quote: state.quotes.get(state.symbol) });
 }
 async function loadLongTerm(sym, seq) {
@@ -691,6 +868,49 @@ function renderNewsNow() {
 }
 
 // 產業比較：個股 vs 類股指數 vs 加權指數。只有台股一般股票有；抓不到就整塊不顯示
+// ETF：折溢價、受益權單位數、前十大成分股、近 12 個月配息。代號 00 開頭才查
+async function loadEtf(sym, seq) {
+  if (!/^00/.test(sym)) return;
+  try {
+    const r = await api(`/api/etf?symbol=${encodeURIComponent(sym)}`);
+    if (seq !== state.loadSeq) return;
+    state.etf = r;
+  } catch { return; }
+  renderEtf();
+  refreshSummary();
+}
+function renderEtf() {
+  const r = state.etf;
+  if (!r) return;
+  const n = r.nav, parts = [];
+  if (n && fin(n.nav)) {
+    const p = n.premium;
+    parts.push(`市價 <b>${n.price}</b>、預估淨值 <b>${n.nav}</b>${fin(p) ? (p >= 0 ? `，溢價 <b class="${p >= 0.01 ? 'down' : ''}">${(p * 100).toFixed(2)}%</b>` : `，折價 <b class="${p <= -0.01 ? 'up' : ''}">${(-p * 100).toFixed(2)}%</b>`) : ''}`);
+    if (fin(n.units)) {
+      const u = (x) => (Math.abs(x) >= 1e8 ? `${(x / 1e8).toFixed(2)} 億` : `${Math.round(x / 1e4).toLocaleString('zh-TW')} 萬`);
+      parts.push(`受益權單位 ${u(n.units)}${fin(n.unitsChange) && n.unitsChange ? `，較前日 <span class="${tone(n.unitsChange)}">${n.unitsChange > 0 ? '+' : '−'}${u(Math.abs(n.unitsChange))}</span>（${n.unitsChange > 0 ? '資金流入' : '資金流出'}）` : ''}`);
+    }
+    $('#etfAsOf').textContent = n.date ? `${n.date.slice(5)} ${n.time ?? ''}` : '';
+  }
+  // 近 12 個月配息：長期體質的股利紀錄
+  const divs = (state.longterm?.dividends?.data ?? []).filter((d) => Date.now() - Date.parse(d.exDate) <= 365 * 86400 * 1000 && d.cash > 0);
+  const px = state.quotes.get(state.symbol)?.price ?? n?.price;
+  if (divs.length) {
+    const cash = divs.reduce((a, d) => a + d.cash, 0);
+    parts.push(`近 12 個月配息 ${divs.length} 次、合計 <b>${+cash.toFixed(3)} 元</b>${fin(px) && px > 0 ? `，以現價計殖利率約 ${(cash / px * 100).toFixed(2)}%` : ''}`);
+  }
+  $('#etfSum').innerHTML = parts.length ? parts.join('；') + '。' : '<span class="f-err">暫時沒有淨值資料</span>';
+  const h = r.holdings?.holdings ?? [];
+  $('#etfHoldBlock').hidden = !h.length;
+  if (h.length) {
+    const max = Math.max(...h.map((x) => x.weight || 0), 0.0001);
+    $('#etfHold').innerHTML = '<thead><tr><th>成分股</th><th>比重</th></tr></thead><tbody>'
+      + h.slice(0, 10).map((x) => `<tr><td>${/^\d{4}/.test(x.symbol) ? `<a href="#${esc(x.symbol)}">${esc(x.name)}</a> <small>${esc(x.symbol)}</small>` : esc(x.name)}</td>`
+        + `<td class="etf-w" style="--w:${((x.weight || 0) / max * 100).toFixed(1)}%">${fin(x.weight) ? (x.weight * 100).toFixed(2) + '%' : '—'}</td></tr>`).join('') + '</tbody>';
+  }
+  $('#etfCard').hidden = false;
+}
+
 // 處置股、注意股、除權息、停資停券：名稱旁顯示標記，詳細內容列在綜合評語的近期事件
 async function loadEvents(sym, seq) {
   try {
@@ -710,7 +930,7 @@ function renderFlags() {
 
 async function loadSector(sym, seq) {
   $('#sectorBlock').hidden = true;
-  if (!isTwSym(sym)) return;
+  if (!isTwSym(sym) || /^00/.test(sym)) return;
   try {
     const r = await api(`/api/sector?symbol=${encodeURIComponent(sym)}`);
     if (seq !== state.loadSeq) return;
@@ -829,7 +1049,7 @@ async function selectSymbol(sym) {
   ta = null; // 避免切換股票時短暫畫出上一檔的支撐壓力
   state.bars = []; state.ind = null; state.hist = null; state.intra = null; lastPrice = null;
   $('#alertForm').hidden = true; $('#alertBtn').setAttribute('aria-expanded', false);
-  state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null; state.news = null; state.newsErr = null; state.longterm = null; state.longtermErr = null; state.profile = null; state.profileErr = null; state.sector = null; state.events = null; renderFlags();
+  state.fund = null; state.fundErr = null; state.chips = null; state.chipsErr = null; state.news = null; state.newsErr = null; state.longterm = null; state.longtermErr = null; state.profile = null; state.profileErr = null; state.sector = null; state.events = null; renderFlags(); state.etf = null; $('#etfCard').hidden = true;
   clear(main, mainReg); clear(sub, subReg);
   showChartMsg('載入中…');
   renderTickers(); renderQuote(); renderLegend(null); renderSignals(); $('#rangeStat').innerHTML = '';
@@ -839,6 +1059,8 @@ async function selectSymbol(sym) {
   loadProfile(sym, seq);
   loadSector(sym, seq);
   loadEvents(sym, seq);
+  state.k5 = null; state.dt = null; renderDT(); loadK5(sym);
+  loadEtf(sym, seq);
   loadNotes(sym);
   renderLongTermNow();
   loadNews(sym, seq);
@@ -871,7 +1093,7 @@ async function selectSymbol(sym) {
   if (state.view === 'daily') {
     if (state.bars.length) hideChartMsg(); else showChartMsg('沒有歷史資料');
     drawDaily(); setRange(); renderLegend(null);
-  } else {
+  } else if (state.view === 'intraday') {
     await loadIntraday();
   }
   renderSignals(); renderStats();
@@ -919,6 +1141,9 @@ async function poll() {
     if (state.ov.open) loadOverview(); // 超過 5 分鐘才會真的重抓
     loadIdxCharts(); // 沒展開或一分鐘內抓過就不動
     if (state.view === 'intraday' && state.quotes.get(state.symbol)?.marketState === 'open') loadIntraday();
+    // 5 分 K 與當沖指標：盤中每 30 秒重抓；報價每次都會更新現價相關的數字
+    if (state.quotes.get(state.symbol)?.marketState === 'open' && Date.now() - k5At > 30000) loadK5(state.symbol);
+    else renderDT();
   } catch (e) {
     state.err = e.message;
   }
@@ -1155,7 +1380,7 @@ $('#subtabs').addEventListener('click', (e) => {
   if (!t) return;
   state.sub = t.dataset.k;
   $('#subtabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === t));
-  keepRange(drawDaily); renderLegend(null);
+  drawView(); renderLegend(null);
 });
 $('#viewTabs').addEventListener('click', async (e) => {
   const t = e.target.closest('button');
@@ -1163,11 +1388,13 @@ $('#viewTabs').addEventListener('click', async (e) => {
   state.view = t.dataset.v;
   $('#viewTabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === t));
   const daily = state.view === 'daily';
-  $('#ranges').hidden = !daily;
-  $('#subWrap').hidden = !daily;
+  setViewControls();
   renderStats();
-  document.querySelectorAll('#overlays label:not(:last-child)').forEach((l) => { l.hidden = !daily; });
-  if (daily) {
+  if (state.view === 'k5') {
+    clear(main, mainReg); clear(sub, subReg);
+    if (state.k5) { drawK5(); renderK5Legend(null); } else showChartMsg('載入中…');
+    await loadK5(state.symbol);
+  } else if (daily) {
     if (state.bars.length) hideChartMsg();
     drawDaily(); setRange(); renderLegend(null);
   } else {
@@ -1177,7 +1404,7 @@ $('#viewTabs').addEventListener('click', async (e) => {
   }
 });
 $('#overlays').addEventListener('change', () => {
-  if (state.view === 'daily') keepRange(drawDaily); else drawIntraday();
+  drawView();
   renderLegend(null);
 });
 $('#colorMode').addEventListener('click', () => { state.swap = !state.swap; store.set('kl-swap', state.swap); redraw(); });
@@ -1276,6 +1503,25 @@ initAccount({
 });
 
 /* ---------- 啟動 ---------- */
+loadMarket();
+setInterval(loadMarket, 30 * 60 * 1000);
+// 區塊收合：標題列右邊的按鈕，記住在這台裝置。展開時重畫裡面的圖表（收起時量不到寬度）
+const folded = new Set(store.get('kl-folded', []));
+document.querySelectorAll('.card > header.fund-head').forEach((head) => {
+  const card = head.parentElement, key = head.querySelector('h2')?.id;
+  if (!key) return;
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'fold';
+  const set = (on) => { card.classList.toggle('folded', on); b.textContent = on ? '展開' : '收起'; b.setAttribute('aria-expanded', !on); };
+  b.addEventListener('click', () => {
+    const on = !card.classList.contains('folded');
+    set(on);
+    if (on) folded.add(key); else { folded.delete(key); renderChipsNow(); renderLongTermNow(); renderFund(); }
+    store.set('kl-folded', [...folded]);
+  });
+  head.appendChild(b);
+  set(folded.has(key));
+});
 initNotes({ getQuote: () => state.quotes.get(state.symbol), toast });
 applyTheme();
 applySwap();

@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@900&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="app.css?v=20261012y">
+<link rel="stylesheet" href="app.css?v=20261013a">
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -82,6 +82,7 @@
       <button type="button" data-go="secSummary">評語</button>
       <button type="button" data-go="secNotes">筆記</button>
       <button type="button" data-go="secChart">K線</button>
+      <button type="button" data-go="secDT">當沖</button>
       <button type="button" data-go="secTA">技術</button>
       <button type="button" data-go="secNews" data-p="company">新聞</button>
       <button type="button" data-go="secTabs" data-p="fund">財報</button>
@@ -122,6 +123,7 @@
       <div class="chartbar">
         <div class="tabs" id="viewTabs" role="group" aria-label="圖表">
           <button type="button" data-v="daily" aria-pressed="true">日K</button>
+          <button type="button" data-v="k5">5分K</button>
           <button type="button" data-v="intraday">當日走勢</button>
         </div>
         <div class="ranges" id="ranges" role="group" aria-label="顯示區間">
@@ -174,6 +176,15 @@
     </aside>
   </div>
 
+  <section class="card dt-card jump-to" id="secDT" aria-labelledby="dtCardTitle">
+    <header class="fund-head">
+      <h2 id="dtCardTitle">當沖指標 <span class="asof" id="dtCardAsOf"></span></h2>
+      <span class="dt-elig" id="dtElig"></span>
+    </header>
+    <div class="dt-grid" id="dtGrid"><p class="f-sum">載入中…</p></div>
+    <p class="f-note">依 5 分 K（Yahoo，約延遲數十秒）與即時報價計算，可切到上方「5分K」看圖。成交均價是今天所有成交的平均價格；開盤區間是開盤後前 15 分鐘的高低點；樞紐點用昨天的高、低、收算出，常被拿來當盤中參考價位；量比是到目前為止的成交量對比前幾天同一時段。這些是描述盤中狀態的數字，不是買賣建議。</p>
+  </section>
+
   <section class="card ta jump-to" id="secTA" aria-labelledby="taTitle">
     <header class="fund-head">
       <h2 id="taTitle">技術面解讀</h2>
@@ -191,6 +202,19 @@
   </nav>
 
   <div class="sec-panel" id="panel-company" role="tabpanel">
+  <section class="card fund" id="etfCard" aria-labelledby="etfTitle" hidden>
+    <header class="fund-head">
+      <h2 id="etfTitle">ETF 資訊 <span class="asof" id="etfAsOf"></span></h2>
+      <span class="src">資料來源：證交所（預估淨值）、Yahoo Finance（成分股）</span>
+    </header>
+    <p class="f-sum" id="etfSum"></p>
+    <section class="f-block" id="etfHoldBlock" aria-labelledby="etfHoldTitle" hidden>
+      <h3 id="etfHoldTitle">前十大成分股</h3>
+      <div class="tscroll"><table class="qt num" id="etfHold"></table></div>
+    </section>
+    <p class="f-note">折溢價是市價相對預估淨值的差距：溢價時買進等於多付錢，折價時賣出會少拿錢，一般 ETF 多在 ±1% 以內。受益權單位數增加代表有資金申購流入。成分股比重來自 Yahoo，可能比投信公布的晚幾天。</p>
+  </section>
+
   <section class="card fund" aria-labelledby="pfTitle">
     <header class="fund-head">
       <h2 id="pfTitle">公司簡介 <span class="asof" id="pfAsOf"></span></h2>
@@ -278,6 +302,11 @@
           <div class="mini-chart" id="holdChart"></div>
           <div class="revlegend" id="holdLegend"></div>
           <p class="f-note">借券賣出是向別人借股票來賣、之後再買回還券。餘額增加代表看空或避險的部位變多；之後回補時也可能變成買盤。</p>
+        </section>
+        <section class="f-block" aria-labelledby="dtTitle">
+          <h3 id="dtTitle">當沖比率 <span class="asof" id="dtAsOf"></span></h3>
+          <p class="f-sum" id="dtSum">載入中…</p>
+          <p class="f-note">當沖比率＝當日沖銷的成交量 ÷ 總成交量。比率高代表短線進出的人多，股價波動通常比較大；台股整體大約在 3～4 成。</p>
         </section>
       </div>
     </div>
@@ -380,6 +409,6 @@
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script type="module" src="app.js?v=20261012y"></script>
+<script type="module" src="app.js?v=20261013a"></script>
 </body>
 </html>
