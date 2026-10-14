@@ -29,3 +29,16 @@ test('buildEvents 只留進行中或之後的事件，注意股只看近幾天',
   assert.match(ev[2].text, /現金股利 1\.5 元/);
   assert.deepEqual(buildEvents('2330', src, '2026-10-12'), []);
 });
+
+test('同一檔多次被列注意股時合併成一筆', () => {
+  const src = { tpexWarning: [
+    { SecuritiesCompanyCode: '3624', Date: '1151012', TradingInformation: '當沖比率過高' },
+    { SecuritiesCompanyCode: '3624', Date: '1151013', TradingInformation: '週轉率過高' },
+  ] };
+  const ev = buildEvents('3624', src, '2026-10-14');
+  assert.equal(ev.length, 1);
+  assert.equal(ev[0].count, 2);
+  assert.equal(ev[0].date, '2026-10-13');
+  assert.equal(ev[0].title, '注意股（近 5 天 2 次）');
+  assert.match(ev[0].text, /10\/13.*週轉率過高；10\/12.*當沖比率過高/);
+});
