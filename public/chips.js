@@ -14,7 +14,7 @@ const signed = (x) => (fin(x) ? `<span class="${tone(x)}">${x > 0 ? '+' : ''}${f
 
 const perDistorted = (per) => !fin(per) || per > PER_DISTORT;
 
-let valKey = null, instKey = 'total', lastCtx = null, bound = false; // valKey 為 null 時依資料自動選
+let valKey = null, instKey = 'total', lastCtx = null, bound = false, instDays = 10; // valKey 為 null 時依資料自動選
 
 /* ---------- 迷你圖表 ---------- */
 const charts = {};
@@ -130,7 +130,7 @@ function renderInstitutional(ctx) {
   const res = ctx.chips?.institutional, sum = $('#instSum'), table = $('#instTable'), el = $('#instChart');
   $('#instAsOf').textContent = '';
   if (res?.error || !res?.data?.length) {
-    table.innerHTML = '';
+    table.innerHTML = ''; $('#instDaily').innerHTML = ''; $('#instMore').hidden = true;
     showError({ sum, chart: el }, res?.error || '沒有法人買賣資料');
     return;
   }
@@ -159,6 +159,26 @@ function renderInstitutional(ctx) {
   const cum = add(ch, 'Line', { priceScaleId: 'left', color: p.accent, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, priceFormat: { type: 'volume' } });
   cum.setData(list.map((d) => ({ time: d.date, value: (acc += d[instKey]) })));
   ch.c.timeScale().fitContent();
+  renderInstDaily(ctx, list);
+}
+
+// 每日明細：最近 10（或 20）個交易日，最新在上；附當天收盤與漲跌，方便對照籌碼與股價
+function renderInstDaily(ctx, list) {
+  const bars = ctx.bars || [], idx = new Map(bars.map((b, i) => [b.time, i]));
+  const rows = list.slice(-instDays).reverse();
+  const px = (d) => {
+    const i = idx.get(d);
+    if (i == null) return '<td>—</td><td>—</td>';
+    const c = bars[i].close, p = i ? bars[i - 1].close : null, ch = p ? c / p - 1 : null;
+    return `<td>${c.toLocaleString('en-US', { maximumFractionDigits: 2 })}</td><td>${tpct(ch, 2)}</td>`;
+  };
+  $('#instDaily').innerHTML = '<thead><tr><th>日期</th><th>外資</th><th>投信</th><th>自營商</th><th>合計</th><th>收盤</th><th>漲跌</th></tr></thead><tbody>'
+    + rows.map((d, k) => `<tr class="${k === 0 ? 'latest' : ''}"><td>${d.date.slice(5).replace('-', '/')}</td><td>${signed(d.foreign)}</td><td>${signed(d.trust)}</td><td>${signed(d.dealer)}</td><td>${signed(d.total)}</td>${px(d.date)}</tr>`).join('')
+    + '</tbody>';
+  $('#instDailyTitle').textContent = `每日明細（近 ${rows.length} 個交易日，單位：張）`;
+  const more = $('#instMore');
+  more.hidden = list.length <= 10;
+  more.textContent = instDays > 10 ? '只看近 10 日' : '顯示近 20 日';
 }
 
 /* ---------- 融資融券（只留摘要；異常時綜合評語也會提醒） ---------- */
@@ -328,6 +348,7 @@ export function renderChips(ctx) {
       $('#valTabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === t));
       renderValuation(lastCtx);
     });
+    $('#instMore').addEventListener('click', () => { instDays = instDays > 10 ? 10 : 20; renderInstitutional(lastCtx); });
     $('#instTabs').addEventListener('click', (e) => {
       const t = e.target.closest('button');
       if (!t) return;
