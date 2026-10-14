@@ -1580,16 +1580,23 @@ function checkAlerts() {
 /* ---------- 停損停利參考 ---------- */
 // 成本與張數依代號存在這台裝置：{ 代號: { cost, lots } }
 const positions = store.get('kl-pos', {});
+// 手續費折扣是券商的條件，所有股票共用：0.28＝2.8 折，1＝不打折
+let feeDisc = store.get('kl-fee-disc', 1);
+// 數量換算成張（零股 300 股＝0.3 張）；舊資料只有 lots
+const posLots = (p) => (p.unit === 'share' ? (p.qty ?? 0) / 1000 : p.qty ?? p.lots ?? 1);
+const posQtyText = (p) => (p.unit === 'share' ? `${(p.qty ?? 0).toLocaleString('zh-TW')} 股` : `${p.qty ?? p.lots ?? 1} 張`);
 function renderPos() {
   const sym = state.symbol, saved = positions[sym] ?? {};
   if (document.activeElement !== $('#posCost')) $('#posCost').value = saved.cost ?? '';
-  if (document.activeElement !== $('#posLots')) $('#posLots').value = saved.lots ?? '';
+  if (document.activeElement !== $('#posQty')) $('#posQty').value = saved.qty ?? saved.lots ?? '';
+  $('#posUnit').value = saved.unit ?? 'lot';
+  if (document.activeElement !== $('#posDisc')) $('#posDisc').value = feeDisc < 1 ? +(feeDisc * 10).toFixed(2) : '';
   const q = state.quotes.get(sym), price = q?.price ?? state.bars.at(-1)?.close;
   // 均線之類的價位是小數：台股調整到最接近的升降單位（實際能成交、也能設提醒的價格）
   const snap = (v) => { if (!tw0) return v; const t = twTick(v); return +(Math.round(v / t) * t).toFixed(2); };
   const tw0 = isTwSym(sym), lv = ta?.levels;
   const levels = lv && { ...lv, supports: lv.supports.map((l) => ({ ...l, price: snap(l.price) })), resistances: lv.resistances.map((l) => ({ ...l, price: snap(l.price) })), yearHigh: lv.yearHigh };
-  const plan = levels ? positionPlan({ symbol: sym, price, cost: saved.cost, lots: saved.lots ?? 1, levels }) : null;
+  const plan = levels ? positionPlan({ symbol: sym, price, cost: saved.cost, lots: posLots(saved), discount: feeDisc, levels }) : null;
   if (!plan) {
     $('#posNow').textContent = state.bars.length ? '歷史資料不足，算不出支撐與壓力。' : '載入中…';
     $('#posTable').innerHTML = '';
@@ -1598,10 +1605,9 @@ function renderPos() {
   const tw = isTwSym(sym), f = (v) => fp(v, price, tw);
   const money = (v) => `<b class="${tone(v)}">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('zh-TW')} 元</b>`;
   if (plan.has) {
-    const lots = saved.lots ?? 1;
-    $('#posNow').innerHTML = `成本 ${f(saved.cost)} × ${lots} 張，現價 ${f(price)}：若現在賣出約 ${money(plan.now.amount)}（<span class="${tone(plan.now.rate)}">${pct(plan.now.rate, 2)}</span>，已扣手續費與證交稅）`;
+    $('#posNow').innerHTML = `成本 ${f(saved.cost)} × ${posQtyText(saved)}${feeDisc < 1 ? `（手續費 ${+(feeDisc * 10).toFixed(2)} 折）` : ''}，現價 ${f(price)}：若現在賣出約 ${money(plan.now.amount)}（<span class="${tone(plan.now.rate)}">${pct(plan.now.rate, 2)}</span>，已扣手續費與證交稅）`;
   } else {
-    $('#posNow').innerHTML = `現價 ${f(price)}。輸入成本價（和張數）就能算出在各價位賣出的損益金額。`;
+    $('#posNow').innerHTML = `現價 ${f(price)}。輸入成本價和數量（零股請選「股」）就能算出在各價位賣出的損益金額。`;
   }
   const alertOf = state.alerts[sym] ?? {};
   $('#posTable').innerHTML = `<thead><tr><th>參考</th><th>價位</th><th>距現價</th>${plan.has ? '<th>在此賣出</th>' : ''}<th>提醒</th></tr></thead><tbody>`
@@ -1615,11 +1621,16 @@ function renderPos() {
 }
 $('#posForm').addEventListener('submit', (e) => {
   e.preventDefault();
-  const cost = parseFloat($('#posCost').value), lots = parseFloat($('#posLots').value);
+  const cost = parseFloat($('#posCost').value), qty = parseFloat($('#posQty').value), unit = $('#posUnit').value;
   if (!fin(cost) || cost <= 0) return toast('請輸入成本價');
-  positions[state.symbol] = { cost, ...(fin(lots) && lots > 0 ? { lots } : {}) };
+  if (unit === 'share' && !(qty > 0)) return toast('請輸入零股股數');
+  if (unit === 'share' && !Number.isInteger(qty)) return toast('零股股數要是整數');
+  positions[state.symbol] = { cost, unit, ...(fin(qty) && qty > 0 ? { qty } : {}) };
   store.set('kl-pos', positions);
-  $('#posCost').blur(); $('#posLots').blur();
+  const d = parseFloat($('#posDisc').value);
+  feeDisc = fin(d) && d > 0 && d < 10 ? d / 10 : 1;
+  store.set('kl-fee-disc', feeDisc);
+  $('#posCost').blur(); $('#posQty').blur(); $('#posDisc').blur();
   renderPos();
 });
 $('#posClear').addEventListener('click', () => {

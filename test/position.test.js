@@ -3,12 +3,15 @@ import assert from 'node:assert/strict';
 import { tradePnl, taxRate, positionPlan } from '../public/position.js';
 
 test('tradePnl 扣買賣手續費（最低 20 元）與證交稅', () => {
-  // 100 元買 1 張、110 元賣：買 100,000＋手續費 143；賣 110,000－手續費 157－證交稅 330
+  // 100 元買 1 張、110 元賣：買 100,000＋手續費 142；賣 110,000－手續費 156－證交稅 330（手續費無條件捨去）
   const r = tradePnl(100, 110, 1, 0.003);
-  assert.equal(r.amount, 110000 - 157 - 330 - 100143);
-  assert.ok(Math.abs(r.rate - 9370 / 100143) < 1e-9);
-  // 低價零股：手續費以 20 元計
-  assert.equal(tradePnl(10, 10, 0.1, 0.003).amount, 1000 - 20 - 3 - 1020);
+  assert.equal(r.amount, 110000 - 156 - 330 - 100142);
+  assert.ok(Math.abs(r.rate - (110000 - 156 - 330 - 100142) / 100142) < 1e-9);
+  // 零股（不到 1 張）手續費最低 1 元：136 元買 300 股、117 元賣，2.8 折
+  const odd = tradePnl(136, 117, 0.3, 0.003, 0.28);
+  // 買 40,800＋手續費 floor(40800×0.001425×0.28)=16；賣 35,100－手續費 14－證交稅 105
+  assert.equal(odd.amount, 35100 - 14 - 105 - (40800 + 16));
+  assert.equal(tradePnl(10, 10, 0.01, 0.003).amount, 100 - 1 - 0 - 101); // 10 股：手續費以 1 元計
   assert.equal(taxRate('0050'), 0.001);
   assert.equal(taxRate('2330'), 0.003);
 });
