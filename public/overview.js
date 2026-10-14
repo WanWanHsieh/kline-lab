@@ -13,6 +13,8 @@ const COLS = [
   { key: 'symbol', label: '股票', val: (r) => r.symbol },
   { key: 'price', label: '股價', val: (r) => r.price },
   { key: 'changePct', label: '漲跌', val: (r) => r.changePct },
+  // 開盤價與開盤後到現在的漲跌（排序依開盤後漲跌）
+  { key: 'sinceOpen', label: '開盤', val: (r) => (fin(r.open) && fin(r.price) && r.open ? r.price / r.open - 1 : null) },
   { key: 'hl', label: '今天發生什麼', val: (r) => r.highlights?.length || null },
   { key: 'trend', label: '均線', val: (r) => ({ bull: 1, mixed: 0, bear: -1 }[r.trend] ?? null) },
   { key: 'rsi', label: 'RSI', val: (r) => r.rsi },
@@ -29,6 +31,11 @@ function cell(r, key) {
     case 'symbol': return `<b>${esc(r.name)}</b><small>${esc(r.symbol)}</small>`;
     case 'price': return fin(r.price) ? r.price.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—';
     case 'changePct': return `<span class="${tone(r.changePct)}">${pct(r.changePct, 2)}</span>`;
+    case 'sinceOpen': {
+      if (!fin(r.open) || !r.open) return '—';
+      const d = fin(r.price) ? r.price / r.open - 1 : null;
+      return `${r.open.toLocaleString('en-US', { maximumFractionDigits: 2 })}<small class="${tone(d)}">開盤後 ${pct(d, 2)}</small>`;
+    }
     case 'trend': { const t = TREND[r.trend]; return t ? `<span class="pill ${t[1]}">${t[0]}</span>` : '—'; }
     case 'rsi': return fin(r.rsi) ? `<span class="${r.rsi >= 70 || r.rsi <= 30 ? 'warn' : ''}">${r.rsi.toFixed(0)}</span>` : '—';
     case 'ret20': return `<span class="${tone(r.ret20)}">${pct(r.ret20)}</span>`;
@@ -51,7 +58,7 @@ function render(ctx) {
   // 股價與漲跌用最新的即時報價覆蓋
   const rows = ctx.rows.filter((r) => ctx.watch.includes(r.symbol)).map((r) => {
     const q = ctx.quotes.get(r.symbol);
-    return q ? { ...r, price: q.price, changePct: q.changePct, name: q.name ?? r.name } : r;
+    return q ? { ...r, price: q.price, changePct: q.changePct, open: q.open, name: q.name ?? r.name } : r;
   });
   if (sortKey) {
     const col = COLS.find((c) => c.key === sortKey);
@@ -66,7 +73,7 @@ function render(ctx) {
     rows.map((r) => `<tr data-s="${esc(r.symbol)}" class="${r.symbol === ctx.current ? 'latest' : ''}">${COLS.map((c) => `<td>${cell(r, c.key)}</td>`).join('')}</tr>`).join('')
   }</tbody></table>`;
   const at = new Date(ctx.fetchedAt).toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' });
-  note.textContent = `點表頭可排序，點一列可切換到該股票。股價即時更新；其他欄位更新於 ${at}。本益比位置為近 5 年百分位，美股沒有本益比、營收與法人資料。「今天發生什麼」列出當天的均線交叉、爆量、60 日新高低、法人連續買賣超、處置／注意股與 7 天內的除權息、股東會。`;
+  note.textContent = `點表頭可排序，點一列可切換到該股票。股價即時更新；其他欄位更新於 ${at}。本益比位置為近 5 年百分位，美股沒有本益比、營收與法人資料。「開盤」下方是現價比今天開盤價漲跌多少。「今天發生什麼」列出當天的均線交叉、爆量、60 日新高低、法人連續買賣超、處置／注意股與 7 天內的除權息、股東會。`;
 }
 
 export function renderOverview(ctx) {
