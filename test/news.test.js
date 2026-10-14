@@ -94,3 +94,12 @@ test('parseCnyes 只留 14 天內、標題提到公司的新聞；mergeNews 以�
   const m = mergeNews(c, g);
   assert.deepEqual(m.map((x) => x.source), ['鉅亨網', 'UDN']);
 });
+
+test('parseYahooRss 讀出 Yahoo 個股新聞並過濾 14 天前的', async () => {
+  const { parseYahooRss } = await import('../lib/news.js');
+  const xml = '<rss><channel><item><title><![CDATA[合晶擴大投資台灣178.8億]]></title><link>https://tw.stock.yahoo.com/news/a.html</link><pubDate>Thu, 08 Oct 2026 11:24:06 GMT</pubDate></item>'
+    + '<item><title><![CDATA[舊聞]]></title><link>https://tw.stock.yahoo.com/news/b.html</link><pubDate>Mon, 17 Aug 2026 03:00:00 GMT</pubDate></item></channel></rss>';
+  const r = parseYahooRss(xml, { since: Date.UTC(2026, 8, 30) });
+  assert.equal(r.length, 1);
+  assert.deepEqual([r[0].source, r[0].dated, r[0].date], ['Yahoo股市', 'published', '2026-10-08T11:24:06.000Z']);
+});
