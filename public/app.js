@@ -769,7 +769,7 @@ function renderQuote() {
   const t = tone(q.change), tw = q.market === 'TW';
   document.title = `${q.name} ${fp(q.price, q.price, tw)} ${pct(q.changePct)}｜K線研究室`;
   $('#qName').textContent = `${q.name}`;
-  $('#qMeta').textContent = [q.code || q.symbol, q.exchange, q.currency, q.date && `${q.date} ${q.time ?? ''} 更新`, `來源 ${q.source === 'TWSE' ? '證交所' : 'Yahoo'}`].filter(Boolean).join('・');
+  $('#qMeta').textContent = [q.code || q.symbol, q.exchange, q.currency, q.date && `${q.date} ${q.time ?? ''} 更新`, `來源 ${q.source === 'TWSE' ? '證交所' : q.source}`].filter(Boolean).join('・');
   const el = $('#qLast');
   el.textContent = fp(q.price, q.price, tw);
   el.className = `last num ${t}`;

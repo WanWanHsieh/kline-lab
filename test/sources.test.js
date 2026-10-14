@@ -196,3 +196,18 @@ test('parseDaily 整列空值時用 fill 的整根 K 棒補上', () => {
   const bars = parseDaily(r, { lotSize: 1000, fill: new Map([['2026-10-12', { open: 2510, high: 2550, low: 2510, close: 2540, volume: 23556 }]]) });
   assert.deepEqual(bars.at(-1), { time: '2026-10-12', open: 2510, high: 2550, low: 2510, close: 2540, volume: 23556 });
 });
+
+test('quoteFromMinutes 用當天 1 分 K 組出備援報價', async () => {
+  const { quoteFromMinutes } = await import('../lib/sources.js');
+  const t0 = Date.UTC(2026, 9, 14, 9, 0) / 1000; // 已加時區位移的 09:00
+  const live = { prevClose: 100, minutes: [
+    { time: t0, day: '2026-10-14', open: 101, high: 103, low: 100, close: 102, volume: 500 },
+    { time: t0 + 60, day: '2026-10-14', open: 102, high: 104, low: 101, close: 103, volume: 200 },
+  ] };
+  const q = quoteFromMinutes('2330', live, { name: '台積電', exchange: '上市' }, new Date(Date.UTC(2026, 9, 14, 2, 0)));
+  assert.equal(q.name, '台積電');
+  assert.deepEqual([q.price, q.open, q.high, q.low, q.volume, q.change], [103, 101, 104, 100, 700, 3]);
+  assert.equal(q.time, '09:02:00');
+  assert.equal(q.source, 'Yahoo台股');
+  assert.equal(quoteFromMinutes('2330', { minutes: [] }), null);
+});
