@@ -1611,7 +1611,12 @@ function renderPos() {
   }
   const alertOf = state.alerts[sym] ?? {};
   $('#posTable').innerHTML = `<thead><tr><th>參考</th><th>價位</th><th>距現價</th>${plan.has ? '<th>在此賣出</th>' : ''}<th>提醒</th></tr></thead><tbody>`
-    + plan.rows.map((r) => {
+    + [...plan.rows.filter((r) => r.price > price), { now: true }, ...plan.rows.filter((r) => r.price <= price)].map((r) => {
+      // 現價列放在停利（上方）與停損（下方）中間
+      if (r.now) {
+        return `<tr class="pos-now"><td><span class="pos-tag">現價</span>${q?.time ? `${esc(q.time.slice(0, 5))} 報價` : '最新收盤'}</td><td>${f(price)}</td><td>—</td>`
+          + (plan.has ? `<td>${money(plan.now.amount)}<small> ${pct(plan.now.rate, 2)}</small></td>` : '') + '<td></td></tr>';
+      }
       const side = r.price > price ? 'above' : 'below';
       const on = alertOf[side] === r.price;
       return `<tr class="pos-${r.side}"><td><span class="pos-tag">${r.side === 'profit' ? '停利' : '停損'}</span>${esc(r.label)}</td><td>${f(r.price)}</td><td class="${tone(r.dist)}">${pct(r.dist, 2)}</td>`

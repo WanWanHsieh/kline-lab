@@ -477,3 +477,5 @@ ul.news{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .inst-daily-h h4{margin:0;font-size:13px;font-weight:500;color:var(--muted)}
 .pos-form select{font-size:16px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
 #posDisc{width:80px}
+.pos-now td{background:var(--soft);font-weight:600}
+.pos-now .pos-tag{border-color:var(--ink);color:var(--ink)}
