@@ -25,7 +25,7 @@ export const sentimentReliable = (news) => news?.method === 'claude';
 
 function newsItem(x, tagged) {
   const body = `<div class="nb"><a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a>`
-    + `<span class="nm">${fmtDate(x.date)}・${esc(x.source)}</span>${tagged ? `<span class="nr">${esc(x.reason)}</span>` : ''}</div>`;
+    + `<span class="nm">${x.dated === 'indexed' ? `<span class="n-idx" title="這是 Google News 收錄這則新聞的時間，可能比原文發布時間晚（舊文章重新被收錄時會差很多），請點開確認原文日期">${fmtDate(x.date)} 收錄</span>` : fmtDate(x.date)}・${esc(x.source)}</span>${tagged ? `<span class="nr">${esc(x.reason)}</span>` : ''}</div>`;
   if (!tagged) return `<li class="plain">${body}</li>`;
   const [lab, cls] = LABEL[x.sentiment];
   return `<li><span class="pill ${cls}">${lab}</span>${body}</li>`;

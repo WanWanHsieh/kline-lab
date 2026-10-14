@@ -66,3 +66,31 @@ test('classifyWithClaude 遇到拒答時丟出錯誤，讓呼叫端改用關鍵�
   const fake = { beta: { messages: { parse: async () => ({ stop_reason: 'refusal', parsed_output: null }) } } };
   await assert.rejects(classifyWithClaude('A', [{ title: 'x', source: 's', date: '2026-10-07T00:00:00.000Z' }], fake));
 });
+
+test('extractPublished 從原文頁面找出發布時間', async () => {
+  const { extractPublished } = await import('../lib/news.js');
+  assert.equal(extractPublished('<meta property="article:published_time" content="2026-08-17T03:00:00+08:00">'), '2026-08-16T19:00:00.000Z');
+  assert.equal(extractPublished('<script>{"datePublished":"2026-10-08T10:20:00Z"}</script>'), '2026-10-08T10:20:00.000Z');
+  assert.equal(extractPublished('<span>2026/08/17 03:00</span>'), '2026-08-16T19:00:00.000Z'); // 沒有時區視為台灣時間
+  assert.equal(extractPublished('<p>沒有日期</p>'), null);
+});
+
+test('parseCnyes 只留 14 天內、標題提到公司的新聞；mergeNews 以鉅亨網為準去重', async () => {
+  const { parseCnyes, mergeNews } = await import('../lib/news.js');
+  const now = Date.UTC(2026, 9, 14) / 1000;
+  const j = { items: { data: [
+    { newsId: 1, title: '合晶9月營收10.11億元年增13.52%', publishAt: now - 86400 },
+    { newsId: 2, title: '盤中速報 - 櫃買市場加權指數下跌', publishAt: now - 3600 },
+    { newsId: 3, title: '合晶舊聞', publishAt: now - 30 * 86400 },
+  ] } };
+  const c = parseCnyes(j, { mustMatch: ['合晶', '6182'], since: (now - 14 * 86400) * 1000 });
+  assert.deepEqual(c.map((x) => x.link), ['https://news.cnyes.com/news/id/1']);
+  assert.equal(c[0].dated, 'published');
+  const g = [
+    { title: '合晶9月營收10.11億元年增13.52%', source: 'Yahoo', date: '2026-10-13T00:00:00.000Z', dated: 'indexed' },
+    { title: '合晶砸178億 中科擴廠', source: 'UDN', date: '2026-10-08T10:20:00.000Z', dated: 'published' },
+    { title: '別家轉載', source: '鉅亨網', date: '2026-10-12T00:00:00.000Z', dated: 'indexed' },
+  ];
+  const m = mergeNews(c, g);
+  assert.deepEqual(m.map((x) => x.source), ['鉅亨網', 'UDN']);
+});

@@ -479,3 +479,4 @@ ul.news{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 #posDisc{width:80px}
 .pos-now td{background:var(--soft);font-weight:600}
 .pos-now .pos-tag{border-color:var(--ink);color:var(--ink)}
+.n-idx{border-bottom:1px dotted var(--muted);cursor:help}
