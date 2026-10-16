@@ -14,7 +14,7 @@ import { fetchEvents } from './lib/events.js';
 import { fetchEtf } from './lib/etf.js';
 import { fetchMarket } from './lib/market.js';
 import { fetchDayTrade } from './lib/daytrade.js';
-import { fetchHot } from './lib/hot.js';
+import { fetchHot, fetchHotToday } from './lib/hot.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -69,6 +69,7 @@ const routes = {
   '/api/etf': async (p) => fetchEtf(requireSymbol(p)),
   '/api/market': async () => fetchMarket(),
   '/api/hot': async () => fetchHot(),
+  '/api/hot-today': async () => fetchHotToday(),
   '/api/k5': async (p) => fetchDayTrade(requireSymbol(p)),
   '/api/bars': async (p) => fetchBars(requireSymbol(p), p.get('interval')),
   '/api/overview': async (p) => {

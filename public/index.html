@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@900&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="app.css?v=20261016f">
+<link rel="stylesheet" href="app.css?v=20261016g">
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -49,12 +49,13 @@
     <header class="fund-head">
       <h2 id="hotTitle">市場熱點 <span class="asof" id="hotAsOf"></span></h2>
       <div class="tabs" id="hotTabs" role="group" aria-label="期間">
-        <button type="button" data-k="r20" aria-pressed="true">近 20 日</button>
+        <button type="button" data-k="r1" aria-pressed="false">今日</button>
         <button type="button" data-k="r5" aria-pressed="false">近 5 日</button>
+        <button type="button" data-k="r20" aria-pressed="true">近 20 日</button>
       </div>
     </header>
     <div id="hotBody"></div>
-    <p class="f-note">類股依證交所類股指數排名，組內股票依產業分類列出近 20 日漲幅較大、當天成交 300 張以上的（含上櫃同產業）。議題的股票名單由網站整理，只列常被提到的代表股，可能不完整，議題漲跌是名單內股票的平均。新聞來自鉅亨網。這裡只是依漲跌排序的資料整理，漲多的族群也可能是短線過熱，不是買賣建議。</p>
+    <p class="f-note">類股依證交所類股指數排名（「今日」用盤中即時指數），組內股票依產業分類列出近 20 日漲幅較大、當天成交 300 張以上的（含上櫃同產業）。議題的股票名單由網站整理，只列常被提到的代表股，可能不完整，議題漲跌是名單內股票的平均。新聞來自鉅亨網。這裡只是依漲跌排序的資料整理，漲多的族群也可能是短線過熱，不是買賣建議。</p>
   </section>
 
   <div class="watch-bar">
@@ -465,6 +466,6 @@
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script type="module" src="app.js?v=20261016f"></script>
+<script type="module" src="app.js?v=20261016g"></script>
 </body>
 </html>
