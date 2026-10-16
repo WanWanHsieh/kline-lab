@@ -10,6 +10,7 @@ import { renderOverview } from './overview.js';
 import { initAccount, saveWatch, mergeWatch, loadPrefs, savePrefs, onAuth, loadVisitStats } from './account.js';
 import { initNotes, loadNotes } from './notes.js';
 import { initHot } from './hot.js';
+import { initRevenue } from './revenue.js';
 import { dayTradeStats, vwapSeries, dayTradeChecks, cdpZone } from './daytrade.js';
 import { positionPlan } from './position.js';
 
@@ -1823,6 +1824,7 @@ document.querySelectorAll('.card > header.fund-head').forEach((head) => {
 });
 initNotes({ getQuote: () => state.quotes.get(state.symbol), toast });
 initHot({ api });
+initRevenue({ api });
 applyTheme();
 applySwap();
 const fromHash = decodeURIComponent(location.hash.slice(1));

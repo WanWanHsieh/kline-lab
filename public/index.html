@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@900&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="app.css?v=20261016i">
+<link rel="stylesheet" href="app.css?v=20261016j">
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -40,6 +40,7 @@
   <div class="idx-bar">
     <section class="indices" id="indices" aria-label="大盤指數"></section>
     <div class="idx-btns">
+      <button class="btn sm" id="revToggle" type="button" aria-expanded="false" aria-controls="revPanel">營收排行</button>
       <button class="btn sm" id="hotToggle" type="button" aria-expanded="false" aria-controls="hotPanel">市場熱點</button>
       <button class="btn sm" id="idxToggle" type="button" aria-expanded="false" aria-controls="idxCharts">大盤走勢</button>
     </div>
@@ -51,6 +52,14 @@
     <button type="button" data-r="6mo" aria-pressed="false">6 月</button>
   </div>
   <section class="idx-charts" id="idxCharts" hidden aria-label="大盤與台指期走勢"></section>
+  <section class="card hot" id="revPanel" aria-labelledby="revTitle" hidden>
+    <header class="fund-head">
+      <h2 id="revTitle">營收排行 <span class="asof" id="revAsOf"></span></h2>
+      <span class="src">資料來源：證交所、櫃買中心（每月 10 日前公布）</span>
+    </header>
+    <div id="revBody"></div>
+    <p class="f-note">年增＝跟去年同月比，月增＝跟上個月比，累計年增＝今年 1 月到當月合計跟去年同期比。「排除一次性因素」會拿掉公司說明裡提到併入子公司、建案完工交屋的，以及證券業、去年同月營收不到 1 億卻年增 300% 以上的（低基期）。年增率很高時，要一起看營收規模和累計年增，確認是不是持續成長。營收成長不代表股價會漲，市場可能已經反映；這裡只是資料整理，不是買賣建議。</p>
+  </section>
   <section class="card hot" id="hotPanel" aria-labelledby="hotTitle" hidden>
     <header class="fund-head">
       <h2 id="hotTitle">市場熱點 <span class="asof" id="hotAsOf"></span></h2>
@@ -472,6 +481,6 @@
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script type="module" src="app.js?v=20261016i"></script>
+<script type="module" src="app.js?v=20261016j"></script>
 </body>
 </html>
