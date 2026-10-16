@@ -536,15 +536,26 @@ function drawBars(keep = false) {
     const vw = vwapSeries(B.slice(today));
     add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 2, priceFormat: pf, title: '均價' }, null)
       .setData(B.map((b, i) => (i >= today && fin(vw[i - today]) ? { time: b.time, value: vw[i - today] } : { time: b.time })));
+    // 參考線的價位也要納入價格軸的範圍，否則超出 K 棒高低的線會在畫面外、看起來像沒畫
+    const extra = [];
     if ($('#o-lv').checked) {
-      const line = (price, title, color) => fin(price) && candle.createPriceLine({ price, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title });
+      const line = (price, title, color) => { if (!fin(price)) return; extra.push(price); candle.createPriceLine({ price, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title }); };
       if (s.orb) { line(s.orb.high, '開盤區間高', p.warn); line(s.orb.low, '開盤區間低', p.warn); }
       line(s.prevHigh, '昨高', p.muted); line(s.prevLow, '昨低', p.muted);
     }
     // CDP 五個價位：AH、AL 用漲跌色，NH、NL 用警示色，CDP 中間值用主色
     if ($('#o-cdp').checked && s.cdp) {
-      const z = s.cdp, cl = (price, title, color) => candle.createPriceLine({ price, color, lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title });
+      const z = s.cdp, cl = (price, title, color) => { extra.push(price); candle.createPriceLine({ price, color, lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title }); };
       cl(z.ah, 'AH 追買', p.up); cl(z.nh, 'NH 賣出', p.warn); cl(z.cdp, 'CDP', p.accent); cl(z.nl, 'NL 買進', p.warn); cl(z.al, 'AL 追賣', p.down);
+    }
+    if (extra.length) {
+      candle.applyOptions({
+        autoscaleInfoProvider: (orig) => {
+          const r = orig();
+          if (!r?.priceRange) return r;
+          return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, ...extra), maxValue: Math.max(r.priceRange.maxValue, ...extra) } };
+        },
+      });
     }
   }
   const fixed = () => ({ priceRange: { minValue: 0, maxValue: 100 } });
