@@ -34,15 +34,22 @@ function item(g, max) {
 
 function render() {
   const box = $('#hotBody');
-  if (!data) { box.innerHTML = `<p class="f-sum">${loading ? '載入中…（第一次要彙整全市場收盤資料，約需數秒）' : ''}</p>`; return; }
-  if (data.error) { box.innerHTML = `<p class="f-sum f-err">${esc(data.error)}</p>`; return; }
+  // 盤後資料抓不到時，「今日」改用即時資料自己組出類股與議題（類股沒有代表股）
+  let d = data;
+  if (d?.error && key === 'r1' && today) {
+    d = { ...d, sectors: Object.keys(today.sectors).map((name) => ({ name, top: [] })),
+      themes: Object.entries(today.themeCodes ?? {}).map(([name, codes]) => ({ name, top: codes.filter((c) => today.quotes[c]).map((code) => ({ code, name: today.quotes[code].name, close: today.quotes[code].price })) })),
+      market: {}, partial: true };
+  }
+  if (!d) { box.innerHTML = `<p class="f-sum">${loading ? '載入中…（第一次要彙整全市場收盤資料，約需數秒）' : ''}</p>`; return; }
+  if (d.error && !d.partial) { box.innerHTML = `<p class="f-sum f-err">${esc(d.error)}${key !== 'r1' ? '（可以先看「今日」頁籤）' : ''}</p>`; return; }
   if (key === 'r1' && !today) { box.innerHTML = `<p class="f-sum">${todayLoading ? '載入今日即時資料中…' : '今日即時資料暫時抓不到，請稍後再試。'}</p>`; return; }
   const by = (list) => [...list].filter((g) => fin(g[key])).sort((a, b) => b[key] - a[key]);
-  const sectors = by(withToday(data.sectors, false)), themes = by(withToday(data.themes, true));
+  const sectors = by(withToday(d.sectors, false)), themes = by(withToday(d.themes, true));
   const max = Math.max(...[...sectors, ...themes].map((g) => Math.abs(g[key])), 0.0001);
-  const mk = key === 'r1' ? today.market : data.market[key];
-  $('#hotAsOf').textContent = key === 'r1' ? `${md(today.date)} ${(today.time ?? '').slice(0, 5)} ${today.marketState === 'open' ? '盤中' : '報價'}` : `資料到 ${md(data.asOf)} 收盤`;
-  const period = key === 'r1' ? `今日，${today.marketState === 'open' ? '盤中每分鐘更新' : '最新報價'}` : key === 'r20' ? `近 20 個交易日，${md(data.from20)} 起` : `近 5 個交易日，${md(data.from5)} 起`;
+  const mk = key === 'r1' ? today.market : d.market[key];
+  $('#hotAsOf').textContent = key === 'r1' ? `${md(today.date)} ${(today.time ?? '').slice(0, 5)} ${today.marketState === 'open' ? '盤中' : '報價'}` : `資料到 ${md(d.asOf)} 收盤`;
+  const period = key === 'r1' ? `今日，${today.marketState === 'open' ? '盤中每分鐘更新' : '最新報價'}` : key === 'r20' ? `近 20 個交易日，${md(d.from20)} 起` : `近 5 個交易日，${md(d.from5)} 起`;
   box.innerHTML = `<p class="f-sum">同期加權指數 <b class="${tone(mk)}">${key === 'r1' ? pct2(mk) : pct(mk)}</b>（${period}）。點一列可以展開看組內漲幅較大的股票和相關新聞，點股票名稱會切換過去。</p>`
     + '<div class="hot-grid">'
     + `<section><h3>類股排行（前 8）</h3><ol class="hot-list">${sectors.slice(0, 8).map((g) => item(g, max)).join('')}</ol>`
