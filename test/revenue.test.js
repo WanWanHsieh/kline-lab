@@ -25,3 +25,25 @@ test('filterRevenue 依規模、產業、一次性因素篩選並排序', () => 
   assert.deepEqual(filterRevenue(rows, { sort: 'yoy', size: 0, ind: '', clean: false }).map((r) => r.code), ['B', 'C', 'A']);
   assert.deepEqual(filterRevenue(rows, { sort: 'yoy', size: 0, ind: '', clean: false, q: '丙' }).map((r) => r.code), ['C']);
 });
+
+test('filterRevenue 篩選最新公布（依第一次出現的日期）', () => {
+  const rows = [
+    { code: 'A', name: '甲', ind: 'x', rev: 10, yoy: 1, flags: [], seen: '2026-10-16' },
+    { code: 'B', name: '乙', ind: 'x', rev: 10, yoy: 2, flags: [], seen: '2026-10-14' },
+    { code: 'C', name: '丙', ind: 'x', rev: 10, yoy: 3, flags: [], seen: null },
+  ];
+  const f = (fresh) => filterRevenue(rows, { sort: 'yoy', size: 0, clean: false, fresh }, '2026-10-16').map((r) => r.code);
+  assert.deepEqual(f(0), ['C', 'B', 'A']);
+  assert.deepEqual(f(1), ['A']);
+  assert.deepEqual(f(3), ['B', 'A']);
+});
+
+test('parseIncome 讀出 EPS 與稅前淨利（各業別欄位名稱不同）', async () => {
+  const { parseIncome } = await import('../lib/revrank.js');
+  const r = parseIncome([
+    { 公司代號: '2330', 年度: '115', 季別: '2', '稅前淨利（淨損）': '1550229773.00', '基本每股盈餘（元）': '49.33' },
+    { 公司代號: '2881', 年度: '115', 季別: '2', 繼續營業單位稅前損益: '16468262.00', '基本每股盈餘（元）': '6.67' },
+    { SecuritiesCompanyCode: '3324', Year: '115', Season: '2', '稅前淨利（淨損）': '2890000', '基本每股盈餘（元）': '23.01' },
+  ]);
+  assert.deepEqual(r.map((x) => [x.code, x.eps, x.pretax, x.season]), [['2330', 49.33, 1550229773, 2], ['2881', 6.67, 16468262, 2], ['3324', 23.01, 2890000, 2]]);
+});
