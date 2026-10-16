@@ -525,3 +525,5 @@ ul.news{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .site-stats small{color:var(--muted)}
 .ss-bars span.none{background:var(--line);opacity:1}
 .ss-axis{display:flex;justify-content:space-between;gap:8px}
+.idx-range{align-self:flex-start}
+.idx-range[hidden]{display:none}

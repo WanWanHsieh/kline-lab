@@ -1314,8 +1314,10 @@ setOvOpen(store.get('kl-ov-open', false));
 
 // 大盤／台指期當日走勢：展開才載入，之後跟著輪詢最多每分鐘更新一次。
 // 後端的時間是「台北時間當成 UTC」，所以這裡一律用 UTC 顯示時:分
-const idxc = { open: false, series: null, charts: new Map(), at: 0, busy: false };
+const idxc = { open: false, series: null, charts: new Map(), at: 0, busy: false, range: store.get('kl-idx-range', '1d') };
 const hhmm = (t) => { const d = new Date(t * 1000); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+// 走勢圖的時間：當日是秒數（時:分），1 月以上是日期字串或 {year, month, day}（月/日）
+const miniTime = (t) => (typeof t === 'number' ? hhmm(t) : typeof t === 'string' ? t.slice(5).replace('-', '/') : `${t.month}/${t.day}`);
 const alpha = (c, a) => (/^#[0-9a-f]{6}$/i.test(c) ? c + a : c);
 function miniOpts() {
   const p = palette();
@@ -1325,8 +1327,8 @@ function miniOpts() {
     grid: { vertLines: { visible: false }, horzLines: { color: p.line } },
     // 手機上兩欄很窄，價格軸會擠掉一半寬度；上方標題已有價格與高低點，就不顯示軸
     rightPriceScale: { visible: innerWidth > 600, borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.08 } },
-    timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true, tickMarkFormatter: (t) => hhmm(t) },
-    localization: { locale: 'zh-TW', timeFormatter: (t) => hhmm(t) },
+    timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true, tickMarkFormatter: (t) => miniTime(t) },
+    localization: { locale: 'zh-TW', timeFormatter: (t) => miniTime(t) },
     crosshair: { mode: LC.CrosshairMode.Magnet },
     handleScroll: false, handleScale: false,
   };
@@ -1334,12 +1336,12 @@ function miniOpts() {
 function renderIdxCharts() {
   const box = $('#idxCharts');
   const list = (idxc.series || []).filter((x) => x.points.length);
-  const keys = list.map((x) => x.key).join();
+  const keys = idxc.range + ':' + list.map((x) => x.key).join();
   if (box.dataset.keys !== keys) {
     idxc.charts.forEach((c) => c.chart.remove());
     idxc.charts.clear();
     box.dataset.keys = keys;
-    if (!list.length) { box.innerHTML = '<p class="idx-empty">目前沒有當日走勢資料</p>'; return; }
+    if (!list.length) { box.innerHTML = '<p class="idx-empty">目前沒有走勢資料</p>'; return; }
     box.innerHTML = list.map((x) => `<div class="mini"><div class="mini-h" data-k="${esc(x.key)}"></div><div class="mini-c" data-c="${esc(x.key)}"></div></div>`).join('');
     list.forEach((x) => idxc.charts.set(x.key, { chart: LC.createChart(box.querySelector(`[data-c="${x.key}"]`), miniOpts()), s: null }));
   }
@@ -1349,7 +1351,7 @@ function renderIdxCharts() {
     const base = x.prevClose ?? x.points[0].price, last = x.points.at(-1).price, chg = last - base;
     c.chart.applyOptions(miniOpts());
     if (c.s) c.chart.removeSeries(c.s);
-    // 高於昨收（期貨為參考價）的部分用漲色、低於的用跌色
+    // 高於基準的部分用漲色、低於的用跌色：當日的基準是昨收（期貨為參考價），1 月以上是期間起點的收盤
     c.s = c.chart.addBaselineSeries({
       baseValue: { type: 'price', price: base }, lineWidth: 2, priceLineVisible: false,
       topLineColor: p.up, topFillColor1: alpha(p.up, '40'), topFillColor2: alpha(p.up, '08'),
@@ -1362,15 +1364,17 @@ function renderIdxCharts() {
     // 高低點用交易所公布的值（1 分鐘線只有每分鐘收盤，會漏掉盤中極值）
     const hi = x.high ?? Math.max(...x.points.map((q) => q.price)), lo = x.low ?? Math.min(...x.points.map((q) => q.price));
     const fmt = (v) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-    $(`#idxCharts [data-k="${x.key}"]`).innerHTML = `<span class="n">${esc(x.name)}</span><b class="num ${tone(chg)}">${fmt(last)} ${arrow(chg)}${fmt(Math.abs(chg))}</b>`
-      + `<span class="num r">高 ${fmt(hi)}・低 ${fmt(lo)}</span>`;
+    const span = x.range ? `<span class="num ${tone(chg)}">${pct(chg / base)}</span>` : '';
+    $(`#idxCharts [data-k="${x.key}"]`).innerHTML = `<span class="n">${esc(x.name)}</span><b class="num ${tone(chg)}">${fmt(last)} ${arrow(chg)}${fmt(Math.abs(chg))}</b>${span}`
+      + `<span class="num r">${x.range ? `${esc(miniTime(x.from))} 起・` : ''}高 ${fmt(hi)}・低 ${fmt(lo)}</span>`;
   }
 }
 async function loadIdxCharts(force = false) {
-  if (!idxc.open || idxc.busy || (!force && Date.now() - idxc.at < 60000)) return;
+  // 當日每分鐘更新；1 月以上是日線，10 分鐘更新一次就夠
+  if (!idxc.open || idxc.busy || (!force && Date.now() - idxc.at < (idxc.range === '1d' ? 60000 : 600000))) return;
   idxc.busy = true;
   try {
-    idxc.series = (await api('/api/index-charts')).series;
+    idxc.series = (await api(`/api/index-charts?range=${idxc.range}`)).series;
     idxc.at = Date.now();
     renderIdxCharts();
   } catch (e) {
@@ -1382,12 +1386,29 @@ async function loadIdxCharts(force = false) {
 function setIdxOpen(on) {
   idxc.open = on;
   $('#idxCharts').hidden = !on;
+  $('#idxRange').hidden = !on;
   $('#idxToggle').setAttribute('aria-expanded', on);
-  $('#idxToggle').textContent = on ? '收起走勢' : '當日走勢';
+  $('#idxToggle').textContent = on ? '收起走勢' : '大盤走勢';
   store.set('kl-idx-open', on);
   if (on) loadIdxCharts(true);
 }
 $('#idxToggle').addEventListener('click', () => setIdxOpen(!idxc.open));
+// 走勢期間：當日（分鐘線）／1、3、6 個月（日線），記住上次的選擇
+function setIdxRange(r) {
+  idxc.range = r;
+  store.set('kl-idx-range', r);
+  $('#idxRange').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.r === r));
+}
+setIdxRange(['1d', '1mo', '3mo', '6mo'].includes(idxc.range) ? idxc.range : '1d');
+$('#idxRange').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-r]');
+  if (!b || b.dataset.r === idxc.range) return;
+  setIdxRange(b.dataset.r);
+  idxc.series = null;
+  $('#idxCharts').innerHTML = '<p class="idx-empty">載入中…</p>'; $('#idxCharts').dataset.keys = '';
+  idxc.charts.forEach((c) => c.chart.remove()); idxc.charts.clear();
+  loadIdxCharts(true);
+});
 setIdxOpen(store.get('kl-idx-open', false));
 
 function setSigExpanded(on) {

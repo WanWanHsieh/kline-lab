@@ -211,3 +211,11 @@ test('quoteFromMinutes 用當天 1 分 K 組出備援報價', async () => {
   assert.equal(q.source, 'Yahoo台股');
   assert.equal(quoteFromMinutes('2330', { minutes: [] }), null);
 });
+
+test('dedupePoints 同一時間只留最後一筆並排序；parseTwDaily 取日期與收盤', async () => {
+  const { dedupePoints, parseTwDaily } = await import('../lib/sources.js');
+  assert.deepEqual(dedupePoints([{ time: 3, price: 1 }, { time: 1, price: 2 }, { time: 3, price: 5 }]), [{ time: 1, price: 2 }, { time: 3, price: 5 }]);
+  const day = (d) => Date.parse(`${d}T00:00:00Z`) / 1000 - 28800;
+  const chart = { meta: { gmtoffset: 28800 }, timestamp: [day('2026-10-14'), day('2026-10-15'), day('2026-10-16')], indicators: { quote: [{ close: [100, null, 102], high: [101, 1, 103], low: [99, 1, 100] }] } };
+  assert.deepEqual(parseTwDaily(chart, 5).map((p) => `${p.time} ${p.price}`), ['2026-10-14 100', '2026-10-16 102']);
+});
