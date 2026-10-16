@@ -7,7 +7,7 @@ import { renderSummary } from './summary.js';
 import { renderProfile } from './profile.js';
 import { analyze } from './ta.js';
 import { renderOverview } from './overview.js';
-import { initAccount, saveWatch, mergeWatch, loadPrefs, savePrefs, onAuth } from './account.js';
+import { initAccount, saveWatch, mergeWatch, loadPrefs, savePrefs, onAuth, loadVisitStats } from './account.js';
 import { initNotes, loadNotes } from './notes.js';
 import { initHot } from './hot.js';
 import { dayTradeStats, vwapSeries, dayTradeChecks, cdpZone } from './daytrade.js';
@@ -1700,6 +1700,21 @@ onAuth(async (user) => {
   }
   syncPrefs();
 });
+
+// 使用統計：只有管理員帳號登入時才看得到（其他人查詢會被資料庫拒絕，這區就不顯示）
+let statsTimer = null;
+async function renderSiteStats() {
+  const s = await loadVisitStats().catch(() => null);
+  const box = $('#siteStats');
+  if (!s) { box.hidden = true; clearInterval(statsTimer); statsTimer = null; return; }
+  const days = s.days ?? [], max = Math.max(1, ...days.map((d) => d.n));
+  box.innerHTML = `<b>使用統計</b>（只有你看得到）：目前線上 <b>${s.online}</b> 人・今天 <b>${s.today}</b> 人・近 7 天 <b>${s.week}</b> 人`
+    + `<div class="ss-bars" aria-label="近 30 天每天人數">${days.map((d) => `<span title="${esc(d.day)}：${d.n} 人" style="height:${Math.max(4, d.n / max * 100)}%"></span>`).join('')}</div>`
+    + (days.length ? `<small>${esc(days[0].day.slice(5))} ～ ${esc(days.at(-1).day.slice(5))}，每天的不重複訪客（匿名計算）</small>` : '');
+  box.hidden = false;
+  if (!statsTimer) statsTimer = setInterval(renderSiteStats, 2 * 60 * 1000);
+}
+onAuth(() => renderSiteStats());
 
 // 一鍵把參考價位設成到價提醒（與「設定提醒」共用；高於現價設在「漲到」、低於現價設在「跌到」）
 $('#posTable').addEventListener('click', async (e) => {

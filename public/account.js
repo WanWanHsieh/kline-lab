@@ -73,6 +73,7 @@ export async function initAccount({ getLocalWatch, onWatchChange }) {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
   });
 
+  startHeartbeat();
   const dialog = $('#authDialog');
   $('#authBtn').addEventListener('click', () => {
     setStatus('');
@@ -163,6 +164,30 @@ export const isSignedIn = () => !!user;
 // 已登入時回傳 Supabase client 與使用者，未登入（或網站沒設定登入）回傳 null
 export const cloud = () => (client && user ? { client, user } : null);
 export function onAuth(fn) { authListeners.push(fn); }
+
+// ---------- 匿名使用統計 ----------
+// 每個瀏覽器一組隨機代碼（不含任何個人資料、跟帳號無關），網頁開著時每 2 分鐘回報一次「還在看」
+function visitorId() {
+  try {
+    let v = localStorage.getItem('kl-vid');
+    if (!v) { v = crypto.randomUUID(); localStorage.setItem('kl-vid', v); }
+    return v;
+  } catch { return null; }
+}
+function startHeartbeat() {
+  const vid = visitorId();
+  if (!client || !vid) return;
+  const ping = () => { if (!document.hidden) client.rpc('record_visit', { p_visitor: vid }).then(() => {}, () => {}); };
+  ping();
+  setInterval(ping, 2 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) ping(); });
+}
+// 只有管理員帳號查得到；其他人（或統計表還沒建立）回傳 null
+export async function loadVisitStats() {
+  if (!client || !user) return null;
+  const { data, error } = await client.rpc('get_visit_stats');
+  return error ? null : data;
+}
 
 // 個人設定（停損停利成本、手續費折扣、到價提醒）：登入時存在 Supabase 的 user_prefs 表，一人一筆。
 // 表還沒建立時（PGRST205）就停用雲端同步，只存在這台裝置
