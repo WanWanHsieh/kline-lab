@@ -1707,10 +1707,17 @@ async function renderSiteStats() {
   const s = await loadVisitStats().catch(() => null);
   const box = $('#siteStats');
   if (!s) { box.hidden = true; clearInterval(statsTimer); statsTimer = null; return; }
-  const days = s.days ?? [], max = Math.max(1, ...days.map((d) => d.n));
+  // 固定畫 30 天（今天往前），沒有資料的日子畫成灰色小格，避免只有一兩天時長條被拉滿整個寬度
+  const byDay = new Map((s.days ?? []).map((d) => [d.day, d.n]));
+  const today = new Date(Date.now() + 8 * 3600 * 1000);
+  const days = Array.from({ length: 30 }, (_, i) => {
+    const day = new Date(today - (29 - i) * 86400000).toISOString().slice(0, 10);
+    return { day, n: byDay.get(day) ?? 0 };
+  });
+  const max = Math.max(1, ...days.map((d) => d.n));
   box.innerHTML = `<b>使用統計</b>（只有你看得到）：目前線上 <b>${s.online}</b> 人・今天 <b>${s.today}</b> 人・近 7 天 <b>${s.week}</b> 人`
-    + `<div class="ss-bars" aria-label="近 30 天每天人數">${days.map((d) => `<span title="${esc(d.day)}：${d.n} 人" style="height:${Math.max(4, d.n / max * 100)}%"></span>`).join('')}</div>`
-    + (days.length ? `<small>${esc(days[0].day.slice(5))} ～ ${esc(days.at(-1).day.slice(5))}，每天的不重複訪客（匿名計算）</small>` : '');
+    + `<div class="ss-bars" aria-label="近 30 天每天人數">${days.map((d) => `<span class="${d.n ? '' : 'none'}" title="${esc(d.day.slice(5).replace('-', '/'))}：${d.n} 人" style="height:${d.n ? Math.max(8, d.n / max * 100) : 4}%"></span>`).join('')}</div>`
+    + `<div class="ss-axis"><small>${esc(days[0].day.slice(5).replace('-', '/'))}</small><small>近 30 天每天的不重複訪客（匿名計算），滑鼠移到長條上可看人數</small><small>今天</small></div>`;
   box.hidden = false;
   if (!statsTimer) statsTimer = setInterval(renderSiteStats, 2 * 60 * 1000);
 }
