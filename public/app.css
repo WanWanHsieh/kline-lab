@@ -485,3 +485,14 @@ ul.news{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .upd-bar{position:sticky;top:0;z-index:40;display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 16px;background:var(--accent);color:#fff;font-size:13px}
 .upd-bar[hidden]{display:none}
 .upd-bar .btn{background:#fff;color:var(--accent);border-color:#fff}
+
+/* 自選股總覽：篩選條件 */
+.ov-filters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:12px 14px 4px}
+.ov-filters:empty{display:none}
+.ovf-label{font-size:12px;color:var(--muted);margin-right:2px}
+.ovf{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:3px 11px;font-size:12px;cursor:pointer}
+.ovf:hover{color:var(--ink)}
+.ovf[aria-pressed="true"]{border-color:var(--accent);background:var(--accent);color:#fff}
+.ovf-count{font-size:12.5px;margin-left:6px}
+.ovf-clear{border:0;background:transparent;color:var(--accent);font-size:12px;cursor:pointer;text-decoration:underline}
+.ovf-none{margin:0;padding:12px 14px;font-size:13px;color:var(--muted)}
