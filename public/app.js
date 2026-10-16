@@ -7,7 +7,7 @@ import { renderSummary } from './summary.js';
 import { renderProfile } from './profile.js';
 import { analyze } from './ta.js';
 import { renderOverview } from './overview.js';
-import { initAccount, saveWatch, mergeWatch } from './account.js';
+import { initAccount, saveWatch, mergeWatch, loadPrefs, savePrefs, onAuth } from './account.js';
 import { initNotes, loadNotes } from './notes.js';
 import { dayTradeStats, vwapSeries, dayTradeChecks } from './daytrade.js';
 import { positionPlan } from './position.js';
@@ -1519,7 +1519,16 @@ function persistWatch() {
   saveWatch(state.watch); // 登入中才會存到雲端
 }
 /* ---------- 到價提醒 ---------- */
-function saveAlerts() { store.set('kl-alerts', state.alerts); }
+function saveAlerts() { store.set('kl-alerts', state.alerts); syncPrefs(); }
+// 系統通知：有 service worker 就用它發（手機上只有這種方式），否則用 Notification
+async function sysNotify(title, body, sym) {
+  const opts = { body, tag: `kl-${sym}`, icon: 'icons/icon-192.png', data: { url: `/#${sym}` } };
+  try {
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+    if (reg) return reg.showNotification(title, opts);
+  } catch { /* 改用 Notification */ }
+  try { new Notification(title, opts); } catch { /* 不支援，只顯示網頁上的提示 */ }
+}
 function renderAlertBtn() {
   const a = state.alerts[state.symbol];
   const parts = a ? [fin(a.above) && `≥${a.above}`, fin(a.below) && `≤${a.below}`].filter(Boolean) : [];
@@ -1567,7 +1576,7 @@ function checkAlerts() {
     const msg = `${a.name || sym}（${sym}）${up ? `漲到 ${q.price}，已達設定的 ${a.above} 以上` : `跌到 ${q.price}，已達設定的 ${a.below} 以下`}`;
     toast(`到價提醒：${msg}`);
     try {
-      if ('Notification' in window && Notification.permission === 'granted') new Notification('K線研究室・到價提醒', { body: msg, tag: `kl-${sym}` });
+      if ('Notification' in window && Notification.permission === 'granted') sysNotify('K線研究室・到價提醒', msg, sym);
     } catch { /* 部分手機瀏覽器不支援直接通知，只顯示網頁上的提示 */ }
     // 只取消觸發的那一邊，另一邊繼續有效
     if (up) a.above = null; else a.below = null;
@@ -1632,17 +1641,36 @@ $('#posForm').addEventListener('submit', (e) => {
   if (unit === 'share' && !Number.isInteger(qty)) return toast('零股股數要是整數');
   positions[state.symbol] = { cost, unit, ...(fin(qty) && qty > 0 ? { qty } : {}) };
   store.set('kl-pos', positions);
+  syncPrefs();
   const d = parseFloat($('#posDisc').value);
   feeDisc = fin(d) && d > 0 && d < 10 ? d / 10 : 1;
   store.set('kl-fee-disc', feeDisc);
+  syncPrefs();
   $('#posCost').blur(); $('#posQty').blur(); $('#posDisc').blur();
   renderPos();
 });
 $('#posClear').addEventListener('click', () => {
   delete positions[state.symbol];
   store.set('kl-pos', positions);
+  syncPrefs();
   renderPos();
 });
+// 個人設定的雲端同步：成本與張數、手續費折扣、到價提醒（登入時）
+function syncPrefs() { savePrefs({ positions, feeDisc, alerts: state.alerts }); }
+// 登入後：雲端與這台裝置的設定合併（同一檔以雲端為準），再存回雲端，讓只在這台裝置上的也同步上去
+onAuth(async (user) => {
+  if (!user) return;
+  const remote = await loadPrefs().catch(() => null);
+  if (remote) {
+    Object.assign(positions, remote.positions ?? {});
+    Object.assign(state.alerts, remote.alerts ?? {});
+    if (remote.feeDisc > 0 && remote.feeDisc <= 1) feeDisc = remote.feeDisc;
+    store.set('kl-pos', positions); store.set('kl-fee-disc', feeDisc); store.set('kl-alerts', state.alerts);
+    renderPos(); renderAlertBtn();
+  }
+  syncPrefs();
+});
+
 // 一鍵把參考價位設成到價提醒（與「設定提醒」共用；高於現價設在「漲到」、低於現價設在「跌到」）
 $('#posTable').addEventListener('click', async (e) => {
   const b = e.target.closest('.pos-alert');
@@ -1682,6 +1710,25 @@ initAccount({
 });
 
 /* ---------- 啟動 ---------- */
+// 加入主畫面與系統通知用的 service worker（不快取檔案）
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// 網站更新提醒：分頁開著時，每 5 分鐘（或切回分頁時）比對伺服器上的版本，有新版就提示重新整理
+const MY_VER = document.querySelector('script[src*="app.js?v="]')?.getAttribute('src').match(/v=(\w+)/)?.[1];
+let verAt = 0;
+async function checkVersion() {
+  if (!MY_VER || Date.now() - verAt < 5 * 60 * 1000) return;
+  verAt = Date.now();
+  try {
+    const html = await (await fetch('/', { cache: 'no-store' })).text();
+    const v = html.match(/app\.js\?v=(\w+)/)?.[1];
+    if (v && v !== MY_VER) $('#updBar').hidden = false;
+  } catch { /* 連不上就下次再看 */ }
+}
+setInterval(checkVersion, 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+$('#updBtn').addEventListener('click', () => location.reload());
+
 loadMarket();
 setInterval(loadMarket, 30 * 60 * 1000);
 // 區塊收合：標題列右邊的按鈕，記住在這台裝置。展開時重畫裡面的圖表（收起時量不到寬度）

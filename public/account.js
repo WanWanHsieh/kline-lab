@@ -163,3 +163,25 @@ export const isSignedIn = () => !!user;
 // 已登入時回傳 Supabase client 與使用者，未登入（或網站沒設定登入）回傳 null
 export const cloud = () => (client && user ? { client, user } : null);
 export function onAuth(fn) { authListeners.push(fn); }
+
+// 個人設定（停損停利成本、手續費折扣、到價提醒）：登入時存在 Supabase 的 user_prefs 表，一人一筆。
+// 表還沒建立時（PGRST205）就停用雲端同步，只存在這台裝置
+let prefsOff = false, prefsTimer = null;
+const tableMissing = (e) => e && (e.code === 'PGRST205' || /does not exist|schema cache/i.test(e.message || ''));
+export async function loadPrefs() {
+  const c = cloud();
+  if (!c || prefsOff) return null;
+  const { data, error } = await c.client.from('user_prefs').select('data').eq('user_id', c.user.id).maybeSingle();
+  if (error) { if (tableMissing(error)) prefsOff = true; else console.error('load prefs failed', error); return null; }
+  return data?.data ?? null;
+}
+// 連續修改只存最後一次（1 秒後）
+export function savePrefs(data) {
+  const c = cloud();
+  if (!c || prefsOff) return;
+  clearTimeout(prefsTimer);
+  prefsTimer = setTimeout(async () => {
+    const { error } = await c.client.from('user_prefs').upsert({ user_id: c.user.id, data });
+    if (error) { if (tableMissing(error)) prefsOff = true; else console.error('save prefs failed', error); }
+  }, 1000);
+}

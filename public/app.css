@@ -480,3 +480,8 @@ ul.news{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .pos-now td{background:var(--soft);font-weight:600}
 .pos-now .pos-tag{border-color:var(--ink);color:var(--ink)}
 .n-idx{border-bottom:1px dotted var(--muted);cursor:help}
+
+/* 網站更新提示 */
+.upd-bar{position:sticky;top:0;z-index:40;display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 16px;background:var(--accent);color:#fff;font-size:13px}
+.upd-bar[hidden]{display:none}
+.upd-bar .btn{background:#fff;color:var(--accent);border-color:#fff}
