@@ -553,3 +553,9 @@ table.qt.hot-m{min-width:0}
   .hot-m th,.hot-m td{padding:5px 4px}
   .hot-m td:first-child small{display:block}
 }
+/* 手機：K 線圖緊接在報價卡下面，評語、停損停利、筆記排到圖後面（電腦版順序不變） */
+@media (max-width:760px){
+  #secSummary,#secPos,#secNotes{order:1}
+  #secChart ~ *{order:2}
+  .jump-links [data-go="secChart"]{order:-1}
+}
