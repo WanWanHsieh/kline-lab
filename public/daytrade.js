@@ -75,6 +75,7 @@ export function dayTradeStats(bars, { quote = null, orbBars = 3 } = {}) {
     rangePos: hi > lo ? (price - lo) / (hi - lo) : null,
     gap, gapFilled, vwap: vw, vwapDiff: fin(vw) && vw ? price / vw - 1 : null,
     orb, orbPos, pivots: piv,
+    cdp: pb.length ? cdpLevels(prevHigh, prevLow, prevClose) : null,
     volToday, volRatio, volDays: past.length,
     ma5, ma20, maTrend: fin(ma5) && fin(ma20) ? (ma5 > ma20 ? 'up' : ma5 < ma20 ? 'down' : 'flat') : null,
     maCross: crossed(ind.ma5, ind.ma20, 3),
@@ -129,4 +130,21 @@ export function dayTradeChecks({ daily = [], price = null, tick = null, book = n
       `前一日當沖比率 ${pc(dtRatio)}` + (dtRatio >= 0.6 ? '，當沖的人很多，多空互殺、波動可能很劇烈' : dtRatio >= 0.4 ? '，當沖的人偏多' : ''));
   }
   return out;
+}
+
+// ---------- CDP（逆勢操作系統） ----------
+// 用前一天的高、低、收算出五個價位。書上常見的印法「高＋低－收×2」是錯的，正確是「高＋低＋收×2」
+export function cdpLevels(h, l, c) {
+  if (![h, l, c].every(fin)) return null;
+  const cdp = (h + l + 2 * c) / 4, r = h - l;
+  return { ah: cdp + r, nh: 2 * cdp - l, cdp, nl: 2 * cdp - h, al: cdp - r };
+}
+// 價格落在五區的哪一區（由高到低：AH 以上、NH～AH、NL～NH、AL～NL、AL 以下）
+export function cdpZone(p, z) {
+  if (!z || !fin(p)) return null;
+  if (p >= z.ah) return 'aboveAH';
+  if (p >= z.nh) return 'nhAh';
+  if (p > z.nl) return 'mid';
+  if (p > z.al) return 'alNl';
+  return 'belowAL';
 }

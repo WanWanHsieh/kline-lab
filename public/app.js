@@ -9,7 +9,7 @@ import { analyze } from './ta.js';
 import { renderOverview } from './overview.js';
 import { initAccount, saveWatch, mergeWatch, loadPrefs, savePrefs, onAuth } from './account.js';
 import { initNotes, loadNotes } from './notes.js';
-import { dayTradeStats, vwapSeries, dayTradeChecks } from './daytrade.js';
+import { dayTradeStats, vwapSeries, dayTradeChecks, cdpZone } from './daytrade.js';
 import { positionPlan } from './position.js';
 
 // 綜合評語用到所有區塊的資料，任何一塊更新（含即時報價）都重算
@@ -375,8 +375,8 @@ function drawView() {
 // 各模式能用的疊圖選項：分 K 只有 MA5／MA20、成交量（5 分另有開盤區間與昨日高低）；週／月 K 另有 MA60、布林；當日走勢只有成交量
 function setViewControls() {
   const v = state.view, cfg = KV[v];
-  const show = v === 'daily' ? null : v === 'intraday' ? ['o-vol']
-    : cfg.intraday ? ['o-ma5', 'o-ma20', 'o-vol', ...(v === 'k5' ? ['o-lv'] : [])] : ['o-ma5', 'o-ma20', 'o-ma60', 'o-boll', 'o-vol'];
+  const show = v === 'daily' ? ['o-ma5', 'o-ma20', 'o-ma60', 'o-boll', 'o-evt', 'o-lv', 'o-vol'] : v === 'intraday' ? ['o-vol']
+    : cfg.intraday ? ['o-ma5', 'o-ma20', 'o-vol', ...(v === 'k5' ? ['o-lv', 'o-cdp'] : [])] : ['o-ma5', 'o-ma20', 'o-ma60', 'o-boll', 'o-vol'];
   document.querySelectorAll('#overlays label').forEach((l) => { const id = l.querySelector('input')?.id; l.hidden = show ? !show.includes(id) : false; });
   $('#ranges').hidden = v !== 'daily';
   $('#kRanges').hidden = !cfg;
@@ -451,6 +451,19 @@ function renderDT() {
     const above = lv.filter(([, v]) => v > s.price).at(-1), below = lv.find(([, v]) => v <= s.price);
     const pos = !above ? '現價在 R2 之上' : !below ? '現價在 S2 之下' : `現價介於 ${below[0]} 與 ${above[0]} 之間`;
     tiles.push(tile('樞紐點', lv.map(([k2, v]) => `<span class="pv">${k2} ${f(v)}</span>`).join(''), pos));
+  }
+  if (s.cdp) {
+    // CDP 逆勢操作：五個價位與開盤價、現價所在的區間（CDP 特別看重開盤價落在哪一區）
+    const z = s.cdp, lv = [['AH', z.ah], ['NH', z.nh], ['CDP', z.cdp], ['NL', z.nl], ['AL', z.al]];
+    const ZONE = {
+      aboveAH: '<b class="up">在 AH（追買點）之上</b>', nhAh: '在 NH（賣出點）～AH 之間', mid: '在 NL～NH 之間（中間震盪區）',
+      alNl: '在 AL～NL（買進點）之間', belowAL: '<b class="down">在 AL（追賣點）之下</b>',
+    };
+    const zp = cdpZone(s.price, z), zo = cdpZone(s.open, z);
+    // CDP 照實顯示到小數兩位（不四捨五入成升降單位），方便和自己手算對照
+    const fx = (v) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+    tiles.push(tile('CDP 逆勢操作', lv.map(([k2, v]) => `<span class="pv">${k2} ${fx(v)}</span>`).join(''),
+      `開盤 ${f(s.open)} ${ZONE[zo]}；現價 ${ZONE[zp]}`, zp === 'aboveAH' ? 'up' : zp === 'belowAL' ? 'down' : ''));
   }
   {
     const parts = [];
@@ -527,6 +540,11 @@ function drawBars(keep = false) {
       const line = (price, title, color) => fin(price) && candle.createPriceLine({ price, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title });
       if (s.orb) { line(s.orb.high, '開盤區間高', p.warn); line(s.orb.low, '開盤區間低', p.warn); }
       line(s.prevHigh, '昨高', p.muted); line(s.prevLow, '昨低', p.muted);
+    }
+    // CDP 五個價位：AH、AL 用漲跌色，NH、NL 用警示色，CDP 中間值用主色
+    if ($('#o-cdp').checked && s.cdp) {
+      const z = s.cdp, cl = (price, title, color) => candle.createPriceLine({ price, color, lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title });
+      cl(z.ah, 'AH 追買', p.up); cl(z.nh, 'NH 賣出', p.warn); cl(z.cdp, 'CDP', p.accent); cl(z.nl, 'NL 買進', p.warn); cl(z.al, 'AL 追賣', p.down);
     }
   }
   const fixed = () => ({ priceRange: { minValue: 0, maxValue: 100 } });

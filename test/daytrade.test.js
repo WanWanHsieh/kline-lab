@@ -57,3 +57,11 @@ test('dayTradeChecks 依門檻標示符合、留意、不符合', async () => {
   assert.deepEqual(r.map((x) => x.ok), [false, false]);
   assert.match(r[1].text, /處置股/);
 });
+
+test('cdpLevels 用書上雲豹能源的例子驗算（前一天高 206.5、低 201.5、收 206）', async () => {
+  const { cdpLevels, cdpZone } = await import('../public/daytrade.js');
+  const z = cdpLevels(206.5, 201.5, 206);
+  assert.deepEqual(z, { ah: 210, nh: 208.5, cdp: 205, nl: 203.5, al: 200 });
+  assert.deepEqual([211, 209, 205, 201, 199].map((p) => cdpZone(p, z)), ['aboveAH', 'nhAh', 'mid', 'alNl', 'belowAL']);
+  assert.equal(cdpLevels(null, 1, 1), null);
+});
