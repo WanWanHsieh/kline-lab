@@ -575,3 +575,15 @@ table.qt.hot-m{min-width:0}
 .q-lim.lim-up{box-shadow:inset 0 0 0 1px var(--up)}
 .q-lim.lim-down{box-shadow:inset 0 0 0 1px var(--down)}
 .q-lim .tk-lim{font-size:12px;vertical-align:middle}
+/* 大盤三大法人買賣超 */
+.idx-btn{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
+.idx-btn .n{text-decoration:underline dotted;text-underline-offset:3px}
+.idx-btn:hover .n{color:var(--accent)}
+.inst-mkt{padding:14px 16px}
+.inst-mkt-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:8px}
+.inst-mkt-h h3{margin:0;font-size:15px}
+.inst-mkt-h small,.inst-mkt-f small{color:var(--muted);font-size:12px}
+table.qt.inst-mkt-t{min-width:0}
+.inst-mkt-t tfoot td{border-top:2px solid var(--line);font-weight:500}
+.inst-mkt-f{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:10px 0 0}
+@media (max-width:600px){.inst-mkt{padding:12px}.inst-mkt-t th,.inst-mkt-t td{padding:5px 4px}}

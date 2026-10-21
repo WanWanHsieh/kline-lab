@@ -68,3 +68,23 @@ test('parseTaifexRows 也能讀期交所的 CSV 格式', async () => {
   assert.equal(r.trust.oiNet, 76848);
   assert.equal(parseTaifexRows('[{"a":1}]')[0].a, 1);
 });
+
+test('parseInstTotals 大盤三大法人買賣超（億元，新的在前）', async () => {
+  const { parseInstTotals } = await import('../lib/market.js');
+  const rows = [
+    { date: '2026-10-20', name: 'Foreign_Investor', buy: 248675549542, sell: 328215241938 },
+    { date: '2026-10-20', name: 'Foreign_Dealer_Self', buy: 0, sell: 0 },
+    { date: '2026-10-20', name: 'Investment_Trust', buy: 34044387977, sell: 15285879547 },
+    { date: '2026-10-20', name: 'Dealer_self', buy: 6542914327, sell: 13397949503 },
+    { date: '2026-10-20', name: 'Dealer_Hedging', buy: 27529320011, sell: 56253589067 },
+    { date: '2026-10-20', name: 'total', buy: 316792171857, sell: 413152660055 },
+    { date: '2026-10-21', name: 'total', buy: 405547246210, sell: 404978896273 },
+  ];
+  const d = parseInstTotals(rows);
+  assert.equal(d.length, 2);
+  assert.equal(d[0].date, '2026-10-21');
+  assert.equal(d[1].foreign.toFixed(1), '-795.4');
+  assert.equal(d[1].trust.toFixed(1), '187.6');
+  assert.equal(d[1].dealer.toFixed(1), '-355.8');
+  assert.equal(d[1].total.toFixed(1), '-963.6');
+});

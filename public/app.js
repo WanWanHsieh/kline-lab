@@ -890,9 +890,46 @@ function renderTickers() {
 // 外資在台指期的未平倉淨部位（期交所，前一交易日盤後），附在指數列最後
 let lastIndices = [];
 async function loadMarket() {
-  try { state.market = (await api('/api/market')).futures; } catch { return; }
+  // 期貨未平倉和現貨買賣超分開抓，一邊失敗不影響另一邊
+  const [f, t] = await Promise.allSettled([api('/api/market'), api('/api/inst-total')]);
+  if (f.status === 'fulfilled') state.market = f.value.futures;
+  if (t.status === 'fulfilled') state.instTotal = t.value;
   renderIndices(lastIndices);
+  renderInstMkt();
 }
+
+// 大盤三大法人買賣超（上市，億元）：指數列顯示最新一天合計，點開看近 10 個交易日明細
+let instMktOpen = store.get('kl-inst-mkt', false), instMktDays = 10;
+const yi = (x) => (fin(x) ? `<span class="${tone(x)}">${x > 0 ? '+' : ''}${x.toFixed(1)}</span>` : '—');
+function instItem() {
+  const d = state.instTotal?.days?.[0];
+  if (!d) return '';
+  return `<button type="button" class="idx idx-btn" id="instMktBtn" aria-expanded="${instMktOpen}" aria-controls="instMkt" title="上市股票三大法人當日買賣超金額（證交所，盤後約 15:00 公布）"><span class="n">三大法人</span><b class="num ${tone(d.total)}">${d.total > 0 ? '買超' : '賣超'} ${Math.abs(d.total).toFixed(1)} 億</b><span class="num muted">${esc(d.date.slice(5).replace('-', '/'))} ${instMktOpen ? '▴' : '▾'}</span></button>`;
+}
+function renderInstMkt() {
+  const box = $('#instMkt'), days = state.instTotal?.days ?? [];
+  box.hidden = !instMktOpen || !days.length;
+  if (box.hidden) return;
+  const rows = days.slice(0, instMktDays);
+  const sum = (k) => rows.reduce((a, d) => a + d[k], 0);
+  box.innerHTML = `<header class="inst-mkt-h"><h3>大盤三大法人買賣超</h3><small>上市股票・單位：億元・正數為買超</small></header>`
+    + '<div class="tscroll"><table class="qt num inst-mkt-t"><thead><tr><th>日期</th><th>外資</th><th>投信</th><th>自營商</th><th>合計</th></tr></thead><tbody>'
+    + rows.map((d) => `<tr><td>${esc(d.date.slice(5).replace('-', '/'))}</td><td>${yi(d.foreign)}</td><td>${yi(d.trust)}</td><td>${yi(d.dealer)}</td><td><b>${yi(d.total)}</b></td></tr>`).join('')
+    + `</tbody><tfoot><tr><td title="近 ${rows.length} 個交易日加總">累計</td><td>${yi(sum('foreign'))}</td><td>${yi(sum('trust'))}</td><td>${yi(sum('dealer'))}</td><td><b>${yi(sum('total'))}</b></td></tr></tfoot></table></div>`
+    + `<p class="inst-mkt-f"><button type="button" class="btn sm" id="instMktMore">${instMktDays > 10 ? '只看近 10 日' : '顯示近 20 日'}</button><small>資料：${esc(state.instTotal.source)}；外資含外資自營商，自營商含自行買賣與避險。個股的法人買賣在下方「籌碼」分頁。</small></p>`;
+}
+$('#indices').addEventListener('click', (e) => {
+  if (!e.target.closest('#instMktBtn')) return;
+  instMktOpen = !instMktOpen;
+  store.set('kl-inst-mkt', instMktOpen);
+  renderIndices(lastIndices);
+  renderInstMkt();
+});
+$('#instMkt').addEventListener('click', (e) => {
+  if (!e.target.closest('#instMktMore')) return;
+  instMktDays = instMktDays > 10 ? 10 : 20;
+  renderInstMkt();
+});
 function marketItem() {
   const f = state.market?.foreign;
   if (!f || !fin(f.oiNet)) return '';
@@ -901,7 +938,7 @@ function marketItem() {
 }
 function renderIndices(list) {
   lastIndices = list;
-  $('#indices').innerHTML = list.map((q) => { const d = q.exchange === '期貨' ? 0 : 2; return `<span class="idx"${q.contract ? ` title="${esc(q.contract)}・${esc(q.date || '')} ${esc(q.time || '')}"` : ''}><span class="n">${esc(q.name)}</span><b class="num">${q.price?.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) ?? '—'}</b><span class="num ${tone(q.change)}">${arrow(q.change)} ${q.change == null ? '—' : d ? f2(Math.abs(q.change)) : Math.abs(q.change).toFixed(0)} (${pct(q.changePct)})</span></span>`; }).join('') + marketItem();
+  $('#indices').innerHTML = list.map((q) => { const d = q.exchange === '期貨' ? 0 : 2; return `<span class="idx"${q.contract ? ` title="${esc(q.contract)}・${esc(q.date || '')} ${esc(q.time || '')}"` : ''}><span class="n">${esc(q.name)}</span><b class="num">${q.price?.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) ?? '—'}</b><span class="num ${tone(q.change)}">${arrow(q.change)} ${q.change == null ? '—' : d ? f2(Math.abs(q.change)) : Math.abs(q.change).toFixed(0)} (${pct(q.changePct)})</span></span>`; }).join('') + marketItem() + instItem();
 }
 
 function renderStatus() {

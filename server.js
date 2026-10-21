@@ -12,7 +12,7 @@ import { fetchOverview } from './lib/overview.js';
 import { fetchSector } from './lib/sector.js';
 import { fetchEvents } from './lib/events.js';
 import { fetchEtf } from './lib/etf.js';
-import { fetchMarket } from './lib/market.js';
+import { fetchMarket, fetchInstTotals } from './lib/market.js';
 import { fetchDayTrade } from './lib/daytrade.js';
 import { fetchHot, fetchHotToday } from './lib/hot.js';
 import { fetchRevenueRank } from './lib/revrank.js';
@@ -69,6 +69,7 @@ const routes = {
   '/api/events': async (p) => fetchEvents(requireSymbol(p)),
   '/api/etf': async (p) => fetchEtf(requireSymbol(p)),
   '/api/market': async () => fetchMarket(),
+  '/api/inst-total': async () => fetchInstTotals(),
   '/api/hot': async () => fetchHot(),
   '/api/hot-today': async () => fetchHotToday(),
   '/api/revenue-rank': async () => fetchRevenueRank(),
