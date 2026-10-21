@@ -121,6 +121,21 @@ export function twTick(p) {
   return p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
 }
 
+// 台股是否漲停／跌停：優先用交易所給的漲跌停價，沒有時用昨收 ±10% 依升降單位推算
+export function limitState(q) {
+  if (!q || !Number.isFinite(q.price)) return null;
+  let up = q.limitUp, down = q.limitDown;
+  if (!Number.isFinite(up) || !Number.isFinite(down)) {
+    if (!Number.isFinite(q.prevClose) || q.prevClose <= 0) return null;
+    const hi = q.prevClose * 1.1, lo = q.prevClose * 0.9;
+    up = Math.floor(hi / twTick(hi) + 1e-9) * twTick(hi);
+    down = Math.ceil(lo / twTick(lo) - 1e-9) * twTick(lo);
+  }
+  if (q.price >= up - 1e-6) return 'up';
+  if (q.price <= down + 1e-6) return 'down';
+  return null;
+}
+
 // 把即時報價併入日 K：同一天就更新最後一根，新的一天就加一根
 export function mergeLive(bars, q) {
   if (!q || !q.date || q.price == null || !bars.length) return false;

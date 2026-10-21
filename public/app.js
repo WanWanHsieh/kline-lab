@@ -1,4 +1,4 @@
-import { compute, crossed, mergeLive, relativeSeries, relativeReturn, bookPressure, applyQuoteToPeriod, twTick } from './indicators.js';
+import { compute, crossed, mergeLive, relativeSeries, relativeReturn, bookPressure, applyQuoteToPeriod, twTick, limitState } from './indicators.js';
 import { renderFundamentals, resetFundamentals } from './fundamentals.js';
 import { renderChips, resetChips } from './chips.js';
 import { renderNews, resetNews, sentimentReliable } from './news.js';
@@ -876,8 +876,10 @@ function renderTickers() {
   }
   $('#tickers').innerHTML = state.watch.map((s) => {
     const q = state.quotes.get(s), tw = isTwSym(s);
-    const price = q ? `<span>${fp(q.price, q.price, tw)}</span> <span class="${tone(q.change)}">${pct(q.changePct)}</span>` : '<span class="flat">—</span>';
-    return `<button class="tk" type="button" data-s="${esc(s)}" aria-pressed="${s === state.symbol}"><span class="c">${esc(s)}</span><span class="n">${esc(q?.name ?? s)}</span><span class="p num">${price}</span><span class="x" role="button" aria-label="從自選移除 ${esc(s)}" data-rm="${esc(s)}">×</span></button>`;
+    // 台股漲停／跌停：卡片整張上漲色／跌色底，並標示文字
+    const lim = tw ? limitState(q) : null;
+    const price = q ? `<span>${fp(q.price, q.price, tw)}</span> <span class="${tone(q.change)}">${pct(q.changePct)}</span>${lim ? `<b class="tk-lim">${lim === 'up' ? '漲停' : '跌停'}</b>` : ''}` : '<span class="flat">—</span>';
+    return `<button class="tk${lim ? ` lim-${lim}` : ''}" type="button" data-s="${esc(s)}" aria-pressed="${s === state.symbol}"><span class="c">${esc(s)}</span><span class="n">${esc(q?.name ?? s)}</span><span class="p num">${price}</span><span class="x" role="button" aria-label="從自選移除 ${esc(s)}" data-rm="${esc(s)}">×</span></button>`;
   }).join('') || '<span class="flat" style="font-size:13px">還沒有自選股，搜尋後按「加入自選」。</span>';
 }
 

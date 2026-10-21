@@ -559,3 +559,9 @@ table.qt.hot-m{min-width:0}
   #secChart ~ *{order:2}
   .jump-links [data-go="secChart"]{order:-1}
 }
+/* 自選股漲停／跌停：跟著紅漲綠跌設定的漲色／跌色上底色 */
+.tk.lim-up{background:color-mix(in srgb,var(--up) 16%,var(--panel));border-color:var(--up)}
+.tk.lim-down{background:color-mix(in srgb,var(--down) 16%,var(--panel));border-color:var(--down)}
+.tk-lim{margin-left:6px;padding:0 5px;border-radius:4px;font-size:11px;color:#fff}
+.lim-up .tk-lim{background:var(--up)}
+.lim-down .tk-lim{background:var(--down)}

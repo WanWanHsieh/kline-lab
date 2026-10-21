@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sma, rsi, kd, crossed, mergeLive, twTick, percentileRank, quantile } from '../public/indicators.js';
+import { sma, rsi, kd, crossed, mergeLive, twTick, limitState, percentileRank, quantile } from '../public/indicators.js';
 
 test('sma', () => {
   const o = sma([1, 2, 3, 4, 5], 3);
@@ -98,4 +98,18 @@ test('applyQuoteToPeriod 更新本週最後一根，新的一週補一根', asyn
   const mo = [{ time: '2026-10-01', open: 2490, high: 2590, low: 2485, close: 2540, volume: 1 }];
   assert.equal(applyQuoteToPeriod(mo, q, 'mo').at(-1).close, 2505);
   assert.equal(applyQuoteToPeriod(mo, null, 'mo'), mo);
+});
+
+test('limitState 漲停／跌停判斷', () => {
+  assert.equal(limitState({ price: 294.5, limitUp: 294.5, limitDown: 241.5 }), 'up');
+  assert.equal(limitState({ price: 241.5, limitUp: 294.5, limitDown: 241.5 }), 'down');
+  assert.equal(limitState({ price: 280, limitUp: 294.5, limitDown: 241.5 }), null);
+  // 沒有交易所漲跌停價：昨收 268 → 漲停 294.5、跌停 241.5
+  assert.equal(limitState({ price: 294.5, prevClose: 268 }), 'up');
+  assert.equal(limitState({ price: 241.5, prevClose: 268 }), 'down');
+  assert.equal(limitState({ price: 294, prevClose: 268 }), null);
+  // 跨升降單位：昨收 47 → 漲停 51.7、跌停 42.3
+  assert.equal(limitState({ price: 51.7, prevClose: 47 }), 'up');
+  assert.equal(limitState({ price: 42.3, prevClose: 47 }), 'down');
+  assert.equal(limitState({ price: null, prevClose: 47 }), null);
 });
