@@ -792,6 +792,7 @@ function renderQuote() {
   renderAlertBtn();
   if (!q) {
     $('#qName').textContent = state.symbol || '—';
+    $('#qName').className = '';
     $('#qMeta').textContent = '讀取報價中…';
     $('#qLast').textContent = '—'; $('#qChg').textContent = ''; $('#qGrid').innerHTML = ''; $('#book').hidden = true;
     $('#jumpPx').textContent = '';
@@ -799,7 +800,10 @@ function renderQuote() {
   }
   const t = tone(q.change), tw = q.market === 'TW';
   document.title = `${q.name} ${fp(q.price, q.price, tw)} ${pct(q.changePct)}｜K線研究室`;
-  $('#qName').textContent = `${q.name}`;
+  // 台股漲停／跌停：名稱上漲色／跌色底並標示
+  const lim = tw ? limitState(q) : null;
+  $('#qName').innerHTML = `${esc(q.name)}${lim ? `<b class="tk-lim">${lim === 'up' ? '漲停' : '跌停'}</b>` : ''}`;
+  $('#qName').className = lim ? `q-lim lim-${lim}` : '';
   $('#qMeta').textContent = [q.code || q.symbol, q.exchange, q.currency, q.date && `${q.date} ${q.time ?? ''} 更新`, `來源 ${q.source === 'TWSE' ? '證交所' : q.source}`].filter(Boolean).join('・');
   const el = $('#qLast');
   el.textContent = fp(q.price, q.price, tw);

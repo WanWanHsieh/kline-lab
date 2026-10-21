@@ -565,3 +565,13 @@ table.qt.hot-m{min-width:0}
 .tk-lim{margin-left:6px;padding:0 5px;border-radius:4px;font-size:11px;color:#fff}
 .lim-up .tk-lim{background:var(--up)}
 .lim-down .tk-lim{background:var(--down)}
+/* 總覽表與報價卡名稱：漲停／跌停同樣上底色 */
+.qt.ov tr.lim-up td:first-child,.q-lim.lim-up{background:color-mix(in srgb,var(--up) 16%,var(--panel))}
+.qt.ov tr.lim-down td:first-child,.q-lim.lim-down{background:color-mix(in srgb,var(--down) 16%,var(--panel))}
+.qt.ov tr.lim-up td:first-child{box-shadow:inset 3px 0 0 var(--up)}
+.qt.ov tr.lim-down td:first-child{box-shadow:inset 3px 0 0 var(--down)}
+.ov td:first-child .tk-lim{margin:0 0 0 6px}
+.q-lim{padding:0 8px;border-radius:6px}
+.q-lim.lim-up{box-shadow:inset 0 0 0 1px var(--up)}
+.q-lim.lim-down{box-shadow:inset 0 0 0 1px var(--down)}
+.q-lim .tk-lim{font-size:12px;vertical-align:middle}

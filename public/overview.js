@@ -1,5 +1,7 @@
 // 自選股總覽表：一列一檔，點列切換到該股票；表頭可排序
 
+import { limitState } from './indicators.js';
+
 const $ = (s) => document.querySelector(s);
 const fin = Number.isFinite;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,7 +45,7 @@ export const applyFilters = (rows, keys) => rows.filter((r) => FILTERS.filter((f
 
 function cell(r, key) {
   switch (key) {
-    case 'symbol': return `<b>${esc(r.name)}</b><small>${esc(r.symbol)}</small>`;
+    case 'symbol': return `<b>${esc(r.name)}</b>${r.lim ? `<b class="tk-lim">${r.lim === 'up' ? '漲停' : '跌停'}</b>` : ''}<small>${esc(r.symbol)}</small>`;
     case 'price': return fin(r.price) ? r.price.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—';
     case 'changePct': return `<span class="${tone(r.changePct)}">${pct(r.changePct, 2)}</span>`;
     case 'sinceOpen': {
@@ -74,7 +76,7 @@ function render(ctx) {
   // 股價與漲跌用最新的即時報價覆蓋
   const rows = ctx.rows.filter((r) => ctx.watch.includes(r.symbol)).map((r) => {
     const q = ctx.quotes.get(r.symbol);
-    return q ? { ...r, price: q.price, changePct: q.changePct, open: q.open ?? r.open, name: q.name ?? r.name } : r;
+    return q ? { ...r, price: q.price, changePct: q.changePct, open: q.open ?? r.open, name: q.name ?? r.name, lim: q.market === 'TW' ? limitState(q) : null } : r;
   });
   // 篩選列：顯示每個條件、符合幾檔
   const total = rows.length;
@@ -94,7 +96,7 @@ function render(ctx) {
     });
   }
   box.innerHTML = `<table class="qt ov num"><thead><tr>${COLS.map((c) => `<th data-k="${c.key}" aria-sort="${sortKey === c.key ? (sortDir > 0 ? 'ascending' : 'descending') : 'none'}">${c.label}${sortKey === c.key ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead><tbody>${
-    rows.map((r) => `<tr data-s="${esc(r.symbol)}" class="${r.symbol === ctx.current ? 'latest' : ''}">${COLS.map((c) => `<td>${cell(r, c.key)}</td>`).join('')}</tr>`).join('')
+    rows.map((r) => `<tr data-s="${esc(r.symbol)}" class="${r.symbol === ctx.current ? 'latest' : ''}${r.lim ? ` lim-${r.lim}` : ''}">${COLS.map((c) => `<td>${cell(r, c.key)}</td>`).join('')}</tr>`).join('')
   }</tbody></table>`;
   const at = new Date(ctx.fetchedAt).toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' });
   note.textContent = `點表頭可排序，點一列可切換到該股票。股價即時更新；其他欄位更新於 ${at}。本益比位置為近 5 年百分位，美股沒有本益比、營收與法人資料。「開盤」下方的價差是現價減今天開盤價。上方的篩選只是依數字條件列出股票（滑鼠移到按鈕上可以看條件），不代表建議買進。「今天發生什麼」列出當天的均線交叉、爆量、60 日新高低、法人連續買賣超、處置／注意股與 7 天內的除權息、股東會。`;
