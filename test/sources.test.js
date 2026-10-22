@@ -219,3 +219,14 @@ test('dedupePoints 同一時間只留最後一筆並排序；parseTwDaily 取日
   const chart = { meta: { gmtoffset: 28800 }, timestamp: [day('2026-10-14'), day('2026-10-15'), day('2026-10-16')], indicators: { quote: [{ close: [100, null, 102], high: [101, 1, 103], low: [99, 1, 100] }] } };
   assert.deepEqual(parseTwDaily(chart, 5).map((p) => `${p.time} ${p.price}`), ['2026-10-14 100', '2026-10-16 102']);
 });
+
+test('parseYahooFut 那斯達克期貨', async () => {
+  const { parseYahooFut } = await import('../lib/sources.js');
+  const q = parseYahooFut({ symbol: 'NQ=F', shortName: 'Nasdaq 100 Dec 26', regularMarketPrice: 29657.5, chartPreviousClose: 30007, regularMarketTime: 1792639882 }, '那斯達克期');
+  assert.equal(q.name, '那斯達克期');
+  assert.equal(q.change, -349.5);
+  assert.equal(q.changePct.toFixed(4), '-0.0116');
+  assert.equal(q.date, '2026-10-22');
+  assert.equal(q.time, '11:31:22');
+  assert.equal(parseYahooFut({ regularMarketPrice: null }, 'x'), null);
+});
