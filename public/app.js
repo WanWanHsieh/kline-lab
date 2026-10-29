@@ -1361,7 +1361,12 @@ setOvOpen(store.get('kl-ov-open', false));
 const idxc = { open: false, series: null, charts: new Map(), at: 0, busy: false, range: store.get('kl-idx-range', '1d') };
 const hhmm = (t) => { const d = new Date(t * 1000); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
 // 走勢圖的時間：當日是秒數（時:分），1 月以上是日期字串或 {year, month, day}（月/日）
-const miniTime = (t) => (typeof t === 'number' ? hhmm(t) : typeof t === 'string' ? t.slice(5).replace('-', '/') : `${t.month}/${t.day}`);
+// 1 年以上是週線，顯示 年/月 才分得出是哪一年
+const miniTime = (t) => {
+  if (typeof t === 'number') return hhmm(t);
+  const [y, m, d] = typeof t === 'string' ? t.split('-').map(Number) : [t.year, t.month, t.day];
+  return idxc.range.endsWith('y') ? `${y}/${m}` : `${m}/${d}`;
+};
 const alpha = (c, a) => (/^#[0-9a-f]{6}$/i.test(c) ? c + a : c);
 function miniOpts() {
   const p = palette();
@@ -1443,7 +1448,7 @@ function setIdxRange(r) {
   store.set('kl-idx-range', r);
   $('#idxRange').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.r === r));
 }
-setIdxRange(['1d', '1mo', '3mo', '6mo'].includes(idxc.range) ? idxc.range : '1d');
+setIdxRange(['1d', '1mo', '3mo', '6mo', '1y', '2y', '3y'].includes(idxc.range) ? idxc.range : '1d');
 $('#idxRange').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-r]');
   if (!b || b.dataset.r === idxc.range) return;
