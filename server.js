@@ -88,7 +88,14 @@ const routes = {
 // 靜態檔：每次都要求瀏覽器先問伺服器有沒有新版（no-cache + ETag）。
 // 沒改的檔案回 304，不必重新下載；部署新版後手機也不會沿用舊的 CSS／JS。
 async function serveStatic(pathname, req, res) {
-  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  // 網址編碼格式錯誤（例如 /%E0%A4%A）會讓 decodeURIComponent 丟錯，回 400 而不是讓伺服器當掉
+  let rel;
+  try {
+    rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Bad request');
+    return;
+  }
   const file = path.join(PUBLIC, rel);
   if (!file.startsWith(PUBLIC + path.sep)) {
     res.writeHead(403).end();
@@ -110,8 +117,8 @@ async function serveStatic(pathname, req, res) {
   }
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+async function handle(req, res) {
+  const url = new URL(req.url, 'http://localhost'); // 不用請求帶來的 Host，格式怪的 Host 也不會出錯
   const route = routes[url.pathname];
   if (!route) {
     if (url.pathname.startsWith('/api/')) return sendJSON(res, 404, { error: '沒有這個 API' });
@@ -124,7 +131,17 @@ const server = http.createServer(async (req, res) => {
     if (status === 500) console.error(e);
     sendJSON(res, status, { error: e instanceof HttpError ? e.message : '伺服器錯誤' });
   }
+}
+
+// 任何沒預期到的錯誤只影響這一個請求：記錄下來、回 500，伺服器繼續服務其他人
+const server = http.createServer((req, res) => {
+  handle(req, res).catch((e) => {
+    console.error(e);
+    if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end();
+  });
 });
+process.on('unhandledRejection', (e) => console.error('unhandledRejection', e));
 
 server.listen(PORT, () => {
   console.log(`K線研究室 running at http://localhost:${PORT}`);
