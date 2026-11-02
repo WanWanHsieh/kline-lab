@@ -297,10 +297,40 @@ function applyMarkers() {
   candle.setMarkers(markers);
 }
 
-// ---------- AI 走勢模擬（Kronos，實驗）：每個交易日盤後由 GitHub 排程產生 /data/kronos.json ----------
+// ---------- AI 走勢模擬（Kronos，實驗）----------
+// 清單內的股票：每個交易日盤後由 GitHub 排程產生 /data/kronos.json；
+// 其他股票：使用者按下按鈕後，在自己的瀏覽器下載模型（約 30MB）計算（kronos-web.js）。
 // 只在日 K、勾選時顯示：中間值實線、偏高／偏低虛線（20 次模擬中 80% 落在之間）
-const ai = { data: null, at: 0, busy: false };
-const aiItem = () => ($('#o-ai').checked && state.view === 'daily' ? ai.data?.items?.[state.symbol] ?? null : null);
+const ai = { data: null, at: 0, busy: false, local: {}, running: null, progress: '' };
+const aiItem = () => ($('#o-ai').checked && state.view === 'daily' ? ai.local[state.symbol] ?? ai.data?.items?.[state.symbol] ?? null : null);
+async function runAiLocal() {
+  const sym = state.symbol;
+  if (ai.running || !state.bars.length) return;
+  ai.running = sym;
+  const show = (t) => { ai.progress = t; if (state.symbol === sym) drawAiNote(); };
+  show('準備中…');
+  try {
+    const { predictKronos } = await import('./kronos-web.js');
+    const res = await predictKronos(state.bars, {
+      onProgress: (stage, r) => show(stage === 'download' ? `下載 AI 模型 ${Math.round(r * 100)}%（約 30MB，只有第一次要下載）`
+        : stage === 'init' ? '載入模型中…' : `計算中 ${Math.round(r * 100)}%`),
+    });
+    ai.local[sym] = res;
+  } catch (e) {
+    ai.progress = `計算失敗：${e.message}`;
+  }
+  ai.running = null;
+  if (state.symbol === sym && state.view === 'daily') { keepRange(drawDaily); setRange(); }
+}
+// 不在清單、也還沒算過時的說明與按鈕
+function drawAiNote() {
+  const note = $('#aiNote');
+  if (ai.running === state.symbol) { note.innerHTML = `<b>AI 走勢模擬（實驗）</b>：${esc(ai.progress)}`; return; }
+  const n = ai.data ? Object.keys(ai.data.items).length : 0;
+  note.innerHTML = `這檔不在每天盤後自動模擬的清單${n ? `（目前 ${n} 檔）` : ''}。可以在你這台裝置上計算：`
+    + `<button type="button" class="btn sm" id="aiRun"${ai.running ? ' disabled' : ''}>${ai.running ? '另一檔計算中…' : '在這台裝置計算'}</button>`
+    + `<br><small>第一次會下載約 30MB 的模型（之後瀏覽器會記住），電腦約 10～30 秒，手機可能更久；計算都在你的裝置上，不會上傳任何資料。${ai.progress.startsWith('計算失敗') ? ` ${esc(ai.progress)}` : ''}</small>`;
+}
 async function loadAi() {
   if (ai.busy || (ai.data && Date.now() - ai.at < 30 * 60 * 1000)) return;
   ai.busy = true;
@@ -315,17 +345,16 @@ function drawAi(p, pf, quiet) {
   const on = $('#o-ai').checked && state.view === 'daily';
   note.hidden = !on;
   if (!on) return;
-  if (!ai.data) { note.textContent = 'AI 模擬資料暫時抓不到，請稍後再試。'; return; }
   const it = aiItem();
   const md = (d) => d.slice(5).replace('-', '/');
-  if (!it) { note.innerHTML = `這檔不在 AI 模擬清單（目前 ${Object.keys(ai.data.items).length} 檔：加權指數、台灣 50 權值股等），每個交易日盤後更新。`; return; }
+  if (!it) { drawAiNote(); return; }
   const start = { time: it.asOf, value: it.last };
   const line = (k) => [start, ...it.dates.map((d, i) => ({ time: d, value: it[k][i] }))];
   add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 1, lineStyle: 2, priceFormat: pf, lastValueVisible: true, title: 'AI 偏高' }, null).setData(line('high'));
   add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 1, lineStyle: 2, priceFormat: pf, lastValueVisible: true, title: 'AI 偏低' }, null).setData(line('low'));
   add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 2, priceFormat: pf, lastValueVisible: true, title: 'AI 中間' }, null).setData(line('mid'));
   const n = it.dates.length, f = (v) => fp(v, it.last);
-  note.innerHTML = `<b>AI 走勢模擬（實驗）</b>：以 ${md(it.asOf)} 收盤 ${f(it.last)} 為起點，Kronos 模型模擬 ${ai.data.runs} 次接下來 ${n} 個交易日。`
+  note.innerHTML = `<b>AI 走勢模擬（實驗）</b>：以 ${md(it.asOf)} 收盤 ${f(it.last)} 為起點，Kronos 模型模擬 20 次接下來 ${n} 個交易日${it.local ? '（在你的裝置上計算）' : ''}。`
     + `${md(it.dates.at(-1))} 中間值 <b>${f(it.mid.at(-1))}</b>，偏低～偏高 ${f(it.low.at(-1))}～${f(it.high.at(-1))}（80% 的模擬落在這之間），模擬中高於起點的有 ${Math.round(it.upShare * 100)}%。`
     + '<br><small>回測（5 檔、150 次）方向準確度約 47%，誤差比「猜價格不變」還大；只是模型的推算，不是預測保證，也不是買賣建議。日期只跳過週末，未排除國定假日。</small>';
 }
@@ -1635,6 +1664,7 @@ $('#kRanges').addEventListener('click', (e) => {
   $('#kRanges').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === t));
   drawBars();
 });
+$('#aiNote').addEventListener('click', (e) => { if (e.target.closest('#aiRun')) runAiLocal(); });
 $('#overlays').addEventListener('change', async (e) => {
   // AI 模擬：先載入資料，再重畫並把右邊空間讓給預測
   if (e.target.id === 'o-ai' && e.target.checked) await loadAi();
