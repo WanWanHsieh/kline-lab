@@ -587,3 +587,6 @@ table.qt.inst-mkt-t{min-width:0}
 .inst-mkt-t tfoot td{border-top:2px solid var(--line);font-weight:500}
 .inst-mkt-f{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:10px 0 0}
 @media (max-width:600px){.inst-mkt{padding:12px}.inst-mkt-t th,.inst-mkt-t td{padding:5px 4px}}
+/* AI 走勢模擬說明 */
+.ai-note{margin:4px 0 8px;padding:8px 10px;border-left:3px solid var(--accent);background:var(--soft);border-radius:4px;font-size:12.5px;line-height:1.6}
+.ai-note small{color:var(--muted)}

@@ -181,6 +181,7 @@ function drawDaily() {
   ['ma5', 'ma20', 'ma60'].forEach((k) => {
     if ($('#o-' + k).checked) add(main, mainReg, 'Line', { ...quiet, color: p[k], lineWidth: 1.5, priceFormat: pf }, (i) => pt(I()[k][i], i));
   });
+  drawAi(p, pf, quiet);
 
   const fixed = () => ({ priceRange: { minValue: 0, maxValue: 100 } });
   if (state.sub === 'macd') {
@@ -296,10 +297,43 @@ function applyMarkers() {
   candle.setMarkers(markers);
 }
 
+// ---------- AI 走勢模擬（Kronos，實驗）：每個交易日盤後由 GitHub 排程產生 /data/kronos.json ----------
+// 只在日 K、勾選時顯示：中間值實線、偏高／偏低虛線（20 次模擬中 80% 落在之間）
+const ai = { data: null, at: 0, busy: false };
+const aiItem = () => ($('#o-ai').checked && state.view === 'daily' ? ai.data?.items?.[state.symbol] ?? null : null);
+async function loadAi() {
+  if (ai.busy || (ai.data && Date.now() - ai.at < 30 * 60 * 1000)) return;
+  ai.busy = true;
+  try {
+    const r = await fetch('/data/kronos.json', { cache: 'no-cache' });
+    if (r.ok) { ai.data = await r.json(); ai.at = Date.now(); }
+  } catch { /* 沒有資料就不畫 */ }
+  ai.busy = false;
+}
+function drawAi(p, pf, quiet) {
+  const note = $('#aiNote');
+  const on = $('#o-ai').checked && state.view === 'daily';
+  note.hidden = !on;
+  if (!on) return;
+  if (!ai.data) { note.textContent = 'AI 模擬資料暫時抓不到，請稍後再試。'; return; }
+  const it = aiItem();
+  const md = (d) => d.slice(5).replace('-', '/');
+  if (!it) { note.innerHTML = `這檔不在 AI 模擬清單（目前 ${Object.keys(ai.data.items).length} 檔：加權指數、台灣 50 權值股等），每個交易日盤後更新。`; return; }
+  const start = { time: it.asOf, value: it.last };
+  const line = (k) => [start, ...it.dates.map((d, i) => ({ time: d, value: it[k][i] }))];
+  add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 1, lineStyle: 2, priceFormat: pf }, null).setData(line('high'));
+  add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 1, lineStyle: 2, priceFormat: pf }, null).setData(line('low'));
+  add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 2, priceFormat: pf, title: 'AI' }, null).setData(line('mid'));
+  const n = it.dates.length, f = (v) => fp(v, it.last);
+  note.innerHTML = `<b>AI 走勢模擬（實驗）</b>：以 ${md(it.asOf)} 收盤 ${f(it.last)} 為起點，Kronos 模型模擬 ${ai.data.runs} 次接下來 ${n} 個交易日。`
+    + `${md(it.dates.at(-1))} 中間值 <b>${f(it.mid.at(-1))}</b>，偏低～偏高 ${f(it.low.at(-1))}～${f(it.high.at(-1))}（80% 的模擬落在這之間），模擬中高於起點的有 ${Math.round(it.upShare * 100)}%。`
+    + '<br><small>回測（5 檔、150 次）方向準確度約 47%，誤差比「猜價格不變」還大；只是模型的推算，不是預測保證，也不是買賣建議。日期只跳過週末，未排除國定假日。</small>';
+}
+
 function setRange() {
   if (state.view !== 'daily' || !state.bars.length) return;
   const n = state.bars.length, k = state.rangeN && state.rangeN < n ? state.rangeN : n;
-  const r = { from: n - k - 0.5, to: n - 1 + 3 };
+  const r = { from: n - k - 0.5, to: n - 1 + (aiItem() ? 12 : 3) }; // 開 AI 模擬時右邊留空間給預測
   syncing = true;
   main.timeScale().setVisibleLogicalRange(r);
   sub.timeScale().setVisibleLogicalRange(r);
@@ -377,7 +411,7 @@ function drawView() {
 // 各模式能用的疊圖選項：分 K 只有 MA5／MA20、成交量（5 分另有開盤區間與昨日高低）；週／月 K 另有 MA60、布林；當日走勢只有成交量
 function setViewControls() {
   const v = state.view, cfg = KV[v];
-  const show = v === 'daily' ? ['o-ma5', 'o-ma20', 'o-ma60', 'o-boll', 'o-evt', 'o-lv', 'o-vol'] : v === 'intraday' ? ['o-vol']
+  const show = v === 'daily' ? ['o-ma5', 'o-ma20', 'o-ma60', 'o-boll', 'o-evt', 'o-lv', 'o-vol', 'o-ai'] : v === 'intraday' ? ['o-vol']
     : cfg.intraday ? ['o-ma5', 'o-ma20', 'o-vol', ...(v === 'k5' ? ['o-lv', 'o-cdp'] : [])] : ['o-ma5', 'o-ma20', 'o-ma60', 'o-boll', 'o-vol'];
   document.querySelectorAll('#overlays label').forEach((l) => { const id = l.querySelector('input')?.id; l.hidden = show ? !show.includes(id) : false; });
   $('#ranges').hidden = v !== 'daily';
@@ -1601,8 +1635,11 @@ $('#kRanges').addEventListener('click', (e) => {
   $('#kRanges').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === t));
   drawBars();
 });
-$('#overlays').addEventListener('change', () => {
+$('#overlays').addEventListener('change', async (e) => {
+  // AI 模擬：先載入資料，再重畫並把右邊空間讓給預測
+  if (e.target.id === 'o-ai' && e.target.checked) await loadAi();
   drawView();
+  if (e.target.id === 'o-ai') setRange();
   renderLegend(null);
 });
 $('#colorMode').addEventListener('click', () => { state.swap = !state.swap; store.set('kl-swap', state.swap); redraw(); });

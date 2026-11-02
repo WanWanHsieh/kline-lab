@@ -230,3 +230,10 @@ test('parseYahooFut 那斯達克期貨', async () => {
   assert.equal(q.time, '11:31:22');
   assert.equal(parseYahooFut({ regularMarketPrice: null }, 'x'), null);
 });
+
+test('parseYahooMinutes 那斯達克期當日走勢（台北時間當 UTC 的秒數）', async () => {
+  const { parseYahooMinutes } = await import('../lib/sources.js');
+  const pts = parseYahooMinutes({ timestamp: [1792639800, 1792640100], indicators: { quote: [{ close: [29650.25, null] }] } });
+  assert.deepEqual(pts, [{ time: 1792639800 + 28800, price: 29650.25 }]);
+  assert.equal(new Date(pts[0].time * 1000).toISOString().slice(11, 16), '11:30');
+});
