@@ -303,29 +303,50 @@ function applyMarkers() {
 // 只在日 K、勾選時顯示：中間值實線、偏高／偏低虛線（20 次模擬中 80% 落在之間）
 const ai = { data: null, at: 0, busy: false, local: {}, running: null, progress: '' };
 const aiItem = () => ($('#o-ai').checked && state.view === 'daily' ? ai.local[state.symbol] ?? ai.data?.items?.[state.symbol] ?? null : null);
+// 計算到一半網頁被重新載入（手機記憶體不夠時 Safari 會這樣），下次打開就告訴使用者，並改用較少的模擬次數
+const AI_RUN_KEY = 'kl-ai-run';
+try {
+  const crashed = JSON.parse(sessionStorage.getItem(AI_RUN_KEY) || 'null');
+  if (crashed) { ai.crashed = true; ai.progress = '計算失敗：上次計算到一半時網頁被重新載入，通常是手機記憶體不夠。可以再試一次（會改用 10 次模擬，比較省記憶體）。'; }
+  sessionStorage.removeItem(AI_RUN_KEY);
+} catch { /* 無痕模式 */ }
 async function runAiLocal() {
   const sym = state.symbol;
   if (ai.running || !state.bars.length) return;
-  ai.running = sym;
-  const show = (t) => { ai.progress = t; if (state.symbol === sym) drawAiNote(); };
-  show('準備中…');
+  ai.running = sym; ai.started = Date.now(); ai.ratio = 0;
+  const runs = ai.crashed ? 10 : 20;
+  try { sessionStorage.setItem(AI_RUN_KEY, JSON.stringify({ sym, t: Date.now() })); } catch { /* 無痕模式 */ }
+  const show = (t, r = ai.ratio) => { ai.progress = t; ai.ratio = r; if (state.symbol === sym) drawAiNote(); };
+  const tick = setInterval(() => { if (state.symbol === sym) drawAiNote(); }, 1000); // 每秒更新經過時間，看得出還在跑
+  show('準備中…', 0);
   try {
     const { predictKronos } = await import('./kronos-web.js');
     const res = await predictKronos(state.bars, {
-      onProgress: (stage, r) => show(stage === 'download' ? `下載 AI 模型 ${Math.round(r * 100)}%（約 30MB，只有第一次要下載）`
-        : stage === 'init' ? '載入模型中…' : `計算中 ${Math.round(r * 100)}%`),
+      runs,
+      // 進度條：下載佔前 60%、載入 5%、計算 35%
+      onProgress: (stage, r) => (stage === 'download' ? show(`下載 AI 模型 ${Math.round(r * 100)}%（約 30MB，只有第一次要下載）`, r * 0.6)
+        : stage === 'init' ? show('載入模型中…', 0.62) : show(`計算中 ${Math.round(r * 100)}%`, 0.65 + r * 0.35)),
     });
+    res.runs = runs;
     ai.local[sym] = res;
+    ai.progress = '';
   } catch (e) {
     ai.progress = `計算失敗：${e.message}`;
   }
+  clearInterval(tick);
+  try { sessionStorage.removeItem(AI_RUN_KEY); } catch { /* 無痕模式 */ }
   ai.running = null;
   if (state.symbol === sym && state.view === 'daily') { keepRange(drawDaily); setRange(); }
 }
 // 不在清單、也還沒算過時的說明與按鈕
 function drawAiNote() {
   const note = $('#aiNote');
-  if (ai.running === state.symbol) { note.innerHTML = `<b>AI 走勢模擬（實驗）</b>：${esc(ai.progress)}`; return; }
+  if (ai.running === state.symbol) {
+    const sec = Math.round((Date.now() - ai.started) / 1000);
+    note.innerHTML = `<b>AI 走勢模擬（實驗）計算中</b>，已經 ${sec} 秒：${esc(ai.progress)}`
+      + `<progress class="ai-prog" max="1" value="${ai.ratio.toFixed(3)}"></progress><small>計算時請停留在這個頁面；換到別支股票也會繼續算完。</small>`;
+    return;
+  }
   const n = ai.data ? Object.keys(ai.data.items).length : 0;
   note.innerHTML = `這檔不在每天盤後自動模擬的清單${n ? `（目前 ${n} 檔）` : ''}。可以在你這台裝置上計算：`
     + `<button type="button" class="btn sm" id="aiRun"${ai.running ? ' disabled' : ''}>${ai.running ? '另一檔計算中…' : '在這台裝置計算'}</button>`
@@ -354,7 +375,7 @@ function drawAi(p, pf, quiet) {
   add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 1, lineStyle: 2, priceFormat: pf, lastValueVisible: true, title: 'AI 偏低' }, null).setData(line('low'));
   add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 2, priceFormat: pf, lastValueVisible: true, title: 'AI 中間' }, null).setData(line('mid'));
   const n = it.dates.length, f = (v) => fp(v, it.last);
-  note.innerHTML = `<b>AI 走勢模擬（實驗）</b>：以 ${md(it.asOf)} 收盤 ${f(it.last)} 為起點，Kronos 模型模擬 20 次接下來 ${n} 個交易日${it.local ? '（在你的裝置上計算）' : ''}。`
+  note.innerHTML = `<b>AI 走勢模擬（實驗）</b>：以 ${md(it.asOf)} 收盤 ${f(it.last)} 為起點，Kronos 模型模擬 ${it.runs ?? 20} 次接下來 ${n} 個交易日${it.local ? '（在你的裝置上計算）' : ''}。`
     + `${md(it.dates.at(-1))} 中間值 <b>${f(it.mid.at(-1))}</b>，偏低～偏高 ${f(it.low.at(-1))}～${f(it.high.at(-1))}（80% 的模擬落在這之間），模擬中高於起點的有 ${Math.round(it.upShare * 100)}%。`
     + '<br><small>回測（5 檔、150 次）方向準確度約 47%，誤差比「猜價格不變」還大；只是模型的推算，不是預測保證，也不是買賣建議。日期只跳過週末，未排除國定假日。</small>';
 }

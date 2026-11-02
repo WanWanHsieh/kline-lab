@@ -590,3 +590,5 @@ table.qt.inst-mkt-t{min-width:0}
 /* AI 走勢模擬說明 */
 .ai-note{margin:4px 0 8px;padding:8px 10px;border-left:3px solid var(--accent);background:var(--soft);border-radius:4px;font-size:12.5px;line-height:1.6}
 .ai-note small{color:var(--muted)}
+.ai-prog{display:block;width:100%;height:8px;margin:6px 0 4px;accent-color:var(--accent)}
+#aiRun{margin-left:4px}
