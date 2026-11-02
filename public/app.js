@@ -321,9 +321,9 @@ function drawAi(p, pf, quiet) {
   if (!it) { note.innerHTML = `這檔不在 AI 模擬清單（目前 ${Object.keys(ai.data.items).length} 檔：加權指數、台灣 50 權值股等），每個交易日盤後更新。`; return; }
   const start = { time: it.asOf, value: it.last };
   const line = (k) => [start, ...it.dates.map((d, i) => ({ time: d, value: it[k][i] }))];
-  add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 1, lineStyle: 2, priceFormat: pf }, null).setData(line('high'));
-  add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 1, lineStyle: 2, priceFormat: pf }, null).setData(line('low'));
-  add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 2, priceFormat: pf, title: 'AI' }, null).setData(line('mid'));
+  add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 1, lineStyle: 2, priceFormat: pf, lastValueVisible: true, title: 'AI 偏高' }, null).setData(line('high'));
+  add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 1, lineStyle: 2, priceFormat: pf, lastValueVisible: true, title: 'AI 偏低' }, null).setData(line('low'));
+  add(main, mainReg, 'Line', { ...quiet, color: p.accent, lineWidth: 2, priceFormat: pf, lastValueVisible: true, title: 'AI 中間' }, null).setData(line('mid'));
   const n = it.dates.length, f = (v) => fp(v, it.last);
   note.innerHTML = `<b>AI 走勢模擬（實驗）</b>：以 ${md(it.asOf)} 收盤 ${f(it.last)} 為起點，Kronos 模型模擬 ${ai.data.runs} 次接下來 ${n} 個交易日。`
     + `${md(it.dates.at(-1))} 中間值 <b>${f(it.mid.at(-1))}</b>，偏低～偏高 ${f(it.low.at(-1))}～${f(it.high.at(-1))}（80% 的模擬落在這之間），模擬中高於起點的有 ${Math.round(it.upShare * 100)}%。`
