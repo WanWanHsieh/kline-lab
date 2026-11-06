@@ -11,6 +11,7 @@ import { initAccount, saveWatch, mergeWatch, loadPrefs, savePrefs, onAuth, loadV
 import { initNotes, loadNotes } from './notes.js';
 import { initHot } from './hot.js';
 import { initRevenue } from './revenue.js';
+import { initMarketNews } from './marketnews.js';
 import { dayTradeStats, vwapSeries, dayTradeChecks, cdpZone } from './daytrade.js';
 import { positionPlan } from './position.js';
 
@@ -1961,6 +1962,7 @@ document.querySelectorAll('.card > header.fund-head').forEach((head) => {
 initNotes({ getQuote: () => state.quotes.get(state.symbol), toast });
 initHot({ api });
 initRevenue({ api });
+initMarketNews({ api });
 applyTheme();
 applySwap();
 const fromHash = decodeURIComponent(location.hash.slice(1));

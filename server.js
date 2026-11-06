@@ -15,6 +15,7 @@ import { fetchEtf } from './lib/etf.js';
 import { fetchMarket, fetchInstTotals } from './lib/market.js';
 import { fetchDayTrade } from './lib/daytrade.js';
 import { fetchHot, fetchHotToday } from './lib/hot.js';
+import { fetchMarketNews } from './lib/marketnews.js';
 import { fetchRevenueRank } from './lib/revrank.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -70,6 +71,7 @@ const routes = {
   '/api/etf': async (p) => fetchEtf(requireSymbol(p)),
   '/api/market': async () => fetchMarket(),
   '/api/inst-total': async () => fetchInstTotals(),
+  '/api/market-news': async () => fetchMarketNews(),
   '/api/hot': async () => fetchHot(),
   '/api/hot-today': async () => fetchHotToday(),
   '/api/revenue-rank': async () => fetchRevenueRank(),

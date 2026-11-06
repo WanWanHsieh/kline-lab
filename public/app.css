@@ -592,3 +592,17 @@ table.qt.inst-mkt-t{min-width:0}
 .ai-note small{color:var(--muted)}
 .ai-prog{display:block;width:100%;height:8px;margin:6px 0 4px;accent-color:var(--accent)}
 #aiRun{margin-left:4px}
+/* 市場要聞（公告欄） */
+.mnews{padding:12px 16px;border-left:3px solid var(--warn)}
+.mnews-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.mnews-h h3{margin:0;font-size:15px}
+.mnews-h small,.mnews-f small{color:var(--muted);font-size:12px}
+.mnews-h .btn{margin-left:auto}
+.mnews-list{list-style:none;margin:8px 0 0;padding:0}
+.mnews-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:6px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.5}
+.mnews-list a{color:var(--ink);text-decoration:none;flex:1 1 280px}
+.mnews-list a:hover{color:var(--accent);text-decoration:underline}
+.mnews-t{color:var(--muted);font-size:12px;flex:none;min-width:76px}
+.mnews-tags{display:flex;flex-wrap:wrap;gap:4px}
+.mnews-tag{font-size:11px;padding:1px 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.mnews-f{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:8px}
