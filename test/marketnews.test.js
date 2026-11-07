@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickMarketNews } from '../lib/marketnews.js';
+import { pickMarketNews as pick, fromCnyes } from '../lib/marketnews.js';
+
+const pickMarketNews = (lists, now) => pick(fromCnyes(lists), now);
 
 const now = Date.parse('2026-11-06T08:00:00Z');
 const item = (id, title, hoursAgo, extra = {}) => ({ newsId: id, title, publishAt: (now - hoursAgo * 3600e3) / 1000, ...extra });
@@ -29,4 +31,15 @@ test('pickMarketNews 其他國家內部消息要命中三個主題以上才收�
     item(2, 'AI股賣壓席捲亞洲印度股市逆勢吸金，外資買超創近六年新高', 1),
   ] } }], now);
   assert.deepEqual(r.map((n) => n.title.slice(0, 4)), ['AI股賣']);
+});
+
+test('pickMarketNews 合併鉅亨網與 Yahoo，同一則只留一筆', () => {
+  const items = [
+    ...fromCnyes([{ items: { data: [item(1, '〈台股盤後〉AI股驚魂洗盤！重挫1873點創史上第4大', 2)] } }]),
+    { title: '台股盤後－AI股驚魂洗盤 重挫1873點創史上第4大', link: 'https://tw.stock.yahoo.com/x', date: new Date(now - 3600e3).toISOString(), source: 'Yahoo股市' },
+    { title: '新台幣重貶 失守33元', link: 'https://tw.stock.yahoo.com/y', date: new Date(now - 3600e3).toISOString(), source: 'Yahoo股市' },
+  ];
+  const r = pick(items, now);
+  assert.equal(r.length, 2);
+  assert.deepEqual(r.map((n) => n.source).sort(), ['Yahoo股市', '鉅亨網']);
 });
