@@ -103,3 +103,26 @@ test('parseYahooRss 讀出 Yahoo 個股新聞並過濾 14 天前的', async () =
   assert.equal(r.length, 1);
   assert.deepEqual([r[0].source, r[0].dated, r[0].date], ['Yahoo股市', 'published', '2026-10-08T11:24:06.000Z']);
 });
+
+test('newsReaction：盤中新聞算當天、收盤後與休市日算下一個交易日', async () => {
+  const { newsReaction, reactionStats } = await import('../public/news.js');
+  const bars = [
+    { time: '2026-11-05', close: 100 }, { time: '2026-11-06', close: 102 },
+    { time: '2026-11-09', close: 99.96 }, { time: '2026-11-10', close: 101.96 },
+  ];
+  // 11/06 10:00 台北（盤中）→ 11/06：+2%，隔天 −2%
+  const a = newsReaction('2026-11-06T02:00:00Z', bars, true);
+  assert.equal(a.day, '2026-11-06');
+  assert.ok(Math.abs(a.d0 - 2) < 1e-9 && Math.abs(a.d1 + 2) < 1e-9);
+  // 11/06 14:00 台北（收盤後）、11/07 週六 → 都算 11/09
+  assert.equal(newsReaction('2026-11-06T06:00:00Z', bars, true).day, '2026-11-09');
+  assert.equal(newsReaction('2026-11-07T03:00:00Z', bars, true).day, '2026-11-09');
+  // 最後一天：沒有隔天
+  assert.equal(newsReaction('2026-11-10T01:00:00Z', bars, true).d1, null);
+  // 還沒有交易日
+  assert.equal(newsReaction('2026-11-10T07:00:00Z', bars, true).day, null);
+  // 美股：紐約 11/05 17:00 收盤後 → 11/06
+  assert.equal(newsReaction('2026-11-05T22:00:00Z', bars, false).day, '2026-11-06');
+  const s = reactionStats([{ sentiment: 'bullish' }, { sentiment: 'bearish' }, { sentiment: 'neutral' }], [a, { d0: -1 }, { d0: 3 }]);
+  assert.deepEqual(s, { bullish: { up: 1, n: 1 }, bearish: { up: 0, n: 1 } });
+});

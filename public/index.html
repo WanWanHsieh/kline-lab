@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@900&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="app.css?v=20261110d">
+<link rel="stylesheet" href="app.css?v=20261110e">
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -321,7 +321,7 @@
       <div class="tabs" id="newsTabs" role="group" aria-label="新聞分類" hidden></div>
       <ul class="news" id="newsList"></ul>
       <button class="btn more" id="newsMore" type="button" hidden></button>
-      <p class="f-note"><span id="newsMethod"></span> 利多／利空只判斷新聞標題對這家公司是正面或負面消息，不是股價預測，也不是買賣建議；好消息出來後股價下跌也很常見。「合作／訂單」分頁收錄近 90 天重大訊息與新聞中提到合作、攜手、簽約、合資、併購、訂單、供應鏈的消息；合作對象由標題用字擷取，可能不完整，也可能包含主管機關或競爭對手。</p>
+      <p class="f-note"><span id="newsMethod"></span> 正面／負面只判斷新聞標題對這家公司是好消息或壞消息，不是股價預測，也不是買賣建議；好消息出來後股價下跌也很常見。「股價反應」是新聞出來後股價實際的漲跌（收盤後才出的新聞算下一個交易日），是事後的事實，常常也受大盤影響。「合作／訂單」分頁收錄近 90 天重大訊息與新聞中提到合作、攜手、簽約、合資、併購、訂單、供應鏈的消息；合作對象由標題用字擷取，可能不完整，也可能包含主管機關或競爭對手。</p>
     </div>
   </section>
   </div>
@@ -489,6 +489,6 @@
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script type="module" src="app.js?v=20261110d"></script>
+<script type="module" src="app.js?v=20261110e"></script>
 </body>
 </html>

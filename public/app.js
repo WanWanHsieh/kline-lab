@@ -1178,7 +1178,7 @@ async function loadLongTerm(sym, seq) {
 }
 
 function renderNewsNow() {
-  renderNews({ news: state.news, error: state.newsErr, profile: state.profile });
+  renderNews({ news: state.news, error: state.newsErr, profile: state.profile, bars: state.bars, tw: isTwSym(state.symbol) });
 }
 
 // 產業比較：個股 vs 類股指數 vs 加權指數。只有台股一般股票有；抓不到就整塊不顯示
@@ -1418,6 +1418,7 @@ async function selectSymbol(sym) {
   // 基本面、籌碼比 K 線先回來時，補算需要股價的部分（法說會反應、成交量占比）
   if (state.fund) renderFund();
   if (state.chips) renderChipsNow();
+  if (state.news) renderNewsNow(); // 新聞的「股價反應」要用日 K
   poll();
 }
 
