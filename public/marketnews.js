@@ -1,7 +1,20 @@
 // 市場要聞（公告欄）：近 48 小時可能影響大盤的新聞標題，預設顯示 4 則，可展開全部或整個收起。
 // 每 15 分鐘更新一次（伺服器也快取 15 分鐘）。
 
+import { newsReaction } from './news.js';
+
 const $ = (s) => document.querySelector(s);
+const PILL = { bullish: ['偏正面', 'up'], bearish: ['偏負面', 'down'], neutral: ['中性', 'flat'] };
+const pctTxt = (x) => `${x > 0 ? '+' : ''}${x.toFixed(1)}%`;
+const toneOf = (x) => (x > 0.05 ? 'up' : x < -0.05 ? 'down' : 'flat');
+let twii = null; // 加權指數近一個月日線 [{time, close}]，算「新聞出來後大盤實際漲跌」
+function reactTxt(iso) {
+  const r = newsReaction(iso, twii, true);
+  if (!r) return '';
+  if (!r.day) return '<span class="mnews-react">加權指數反應：收盤後發布，看下一個交易日</span>';
+  const p = (lab, x) => (Number.isFinite(x) ? `${lab} <b class="${toneOf(x)}">${pctTxt(x)}</b>` : `${lab} —`);
+  return `<span class="mnews-react">加權指數反應（${esc(r.day.slice(5).replace('-', '/'))}）：${p('當天', r.d0)}、${p('隔天', r.d1)}</span>`;
+}
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SHOW = 4;
 
@@ -26,16 +39,21 @@ function render() {
   }
   const list = more ? data.items : data.items.slice(0, SHOW);
   box.innerHTML = head(`近 48 小時可能影響大盤的消息・${(data.sources ?? ['鉅亨網']).join('、')}`)
-    + (open ? `<ul class="mnews-list">${list.map((n) => `<li><span class="mnews-t num">${esc(when(n.date))}</span>`
+    + (open ? `<ul class="mnews-list">${list.map((n) => `<li>${PILL[n.sentiment] ? `<span class="pill ${PILL[n.sentiment][1]}" title="${esc(n.reason)}">${PILL[n.sentiment][0]}</span>` : ''}<span class="mnews-t num">${esc(when(n.date))}</span>`
       + `<a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}${n.source && n.source !== '鉅亨網' ? ` <small class="mnews-src">${esc(n.source)}</small>` : ''}</a>`
-      + `<span class="mnews-tags">${n.topics.map((t) => `<span class="mnews-tag">${esc(t)}</span>`).join('')}</span></li>`).join('')}</ul>`
+      + `<span class="mnews-tags">${n.topics.map((t) => `<span class="mnews-tag">${esc(t)}</span>`).join('')}</span>${reactTxt(n.date)}</li>`).join('')}</ul>`
       + `<footer class="mnews-f">${data.items.length > SHOW ? `<button type="button" class="btn sm" id="mNewsMore">${more ? '只看最新 4 則' : `顯示全部 ${data.items.length} 則`}</button>` : ''}`
-      + '<small>依標題關鍵字挑選（利率、通膨、關稅、AI 科技股、大盤急漲急跌、匯率、地緣政治、外資動向），只整理消息，不判斷利多利空，也不是買賣建議。</small></footer>' : '');
+      + '<small>依標題關鍵字挑選（利率、通膨、關稅、AI 科技股、大盤急漲急跌、匯率、地緣政治、外資動向）。偏正面／偏負面也是用標題關鍵字自動判斷（例如「降息、反彈」算正面，「升息、拋售」算負面），會有誤判，請以原文為準。「加權指數反應」是新聞出來後大盤實際的漲跌（13:30 收盤後的新聞算下一個交易日），是事後的事實；不是股價預測，也不是買賣建議。</small></footer>' : '');
 }
 
 async function load() {
+  const idx = opts.api('/api/index-charts?range=1mo').then((r) => {
+    const t = r.series?.find((s) => s.key === 't00');
+    if (t?.points?.length) twii = [{ time: t.from, close: t.prevClose }, ...t.points.map((p) => ({ time: p.time, close: p.price }))];
+  }).catch(() => {}); // 抓不到就不顯示反應
   try { data = await opts.api('/api/market-news'); } catch (e) { if (!data?.items?.length) data = { error: e.message }; } // 有舊資料就保留
   render();
+  await idx; render();
 }
 
 export function initMarketNews(o) {

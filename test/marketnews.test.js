@@ -43,3 +43,16 @@ test('pickMarketNews 合併鉅亨網與 Yahoo，同一則只留一筆', () => {
   assert.equal(r.length, 2);
   assert.deepEqual(r.map((n) => n.source).sort(), ['Yahoo股市', '鉅亨網']);
 });
+
+test('classifyMarket：個股關鍵字加上總經用字', async () => {
+  const { classifyMarket } = await import('../lib/marketnews.js');
+  assert.equal(classifyMarket('Fed理事放鷹「12月不排除升息」').sentiment, 'bearish');
+  assert.equal(classifyMarket('台股強彈 外資回補千億').sentiment, 'bullish');
+  assert.equal(classifyMarket('美國公布CPI數據').sentiment, 'neutral');
+});
+
+test('classifyMarket：戰事落幕、停戰不算負面', async () => {
+  const { classifyMarket } = await import('../lib/marketnews.js');
+  assert.equal(classifyMarket('川普稱伊朗戰爭可能「很快落幕」').sentiment, 'bullish');
+  assert.equal(classifyMarket('川普釋停戰信號：美伊戰爭現收尾曙光').sentiment, 'bullish');
+});
