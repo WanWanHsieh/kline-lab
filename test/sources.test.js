@@ -222,8 +222,8 @@ test('dedupePoints 同一時間只留最後一筆並排序；parseTwDaily 取日
 
 test('parseYahooFut 那斯達克期貨', async () => {
   const { parseYahooFut } = await import('../lib/sources.js');
-  const q = parseYahooFut({ symbol: 'NQ=F', shortName: 'Nasdaq 100 Dec 26', regularMarketPrice: 29657.5, chartPreviousClose: 30007, regularMarketTime: 1792639882 }, '那斯達克期');
-  assert.equal(q.name, '那斯達克期');
+  const q = parseYahooFut({ symbol: 'NQ=F', shortName: 'Nasdaq 100 Dec 26', regularMarketPrice: 29657.5, chartPreviousClose: 30007, regularMarketTime: 1792639882 }, '小那斯達克期');
+  assert.equal(q.name, '小那斯達克期');
   assert.equal(q.change, -349.5);
   assert.equal(q.changePct.toFixed(4), '-0.0116');
   assert.equal(q.date, '2026-10-22');
@@ -236,4 +236,13 @@ test('parseYahooMinutes 那斯達克期當日走勢（台北時間當 UTC 的秒
   const pts = parseYahooMinutes({ timestamp: [1792639800, 1792640100], indicators: { quote: [{ close: [29650.25, null] }] } });
   assert.deepEqual(pts, [{ time: 1792639800 + 28800, price: 29650.25 }]);
   assert.equal(new Date(pts[0].time * 1000).toISOString().slice(11, 16), '11:30');
+});
+
+test('currentSession 只留結算休市（台北 06:00～07:59 重新開盤）之後的點', async () => {
+  const { currentSession } = await import('../lib/sources.js');
+  const at = (d, h, m) => Date.UTC(2026, 10, d, h, m) / 1000; // 台北時間當 UTC
+  const pts = [at(9, 23, 0), at(10, 5, 55), at(10, 7, 0), at(10, 8, 35), at(10, 13, 5), at(10, 13, 10)].map((time, i) => ({ time, price: i }));
+  // 08:35→13:05 的缺資料不是休市，要保留；06:00 前→07:00 的空檔才是新的交易時段
+  assert.deepEqual(currentSession(pts).map((p) => p.price), [2, 3, 4, 5]);
+  assert.equal(currentSession(pts.slice(3)).length, 3); // 找不到休市空檔就全部保留
 });
