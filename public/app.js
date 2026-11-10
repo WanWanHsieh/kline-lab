@@ -1024,6 +1024,28 @@ async function loadTurnover() {
   try { state.turnover = await api('/api/turnover'); } catch { return; }
   renderIndices(lastIndices);
   renderTurnMkt();
+  // 委買／委賣統計只在展開時才抓（要向證交所查好幾天）
+  if (turnOpen) loadOrderStats();
+}
+async function loadOrderStats() {
+  try { state.orderStats = await api('/api/order-stats'); } catch { state.orderStats ??= { error: true }; }
+  renderTurnMkt();
+}
+// 大盤累計委買／委賣（萬張）：委買張數平常就比委賣多，所以拿「委買是委賣的幾倍」跟前 5 天平均比
+function orderStatsHtml() {
+  const o = state.orderStats;
+  if (!o) return '<p class="turn-sum">大盤委買／委賣統計載入中…</p>';
+  if (o.error || !o.days?.length) return '<p class="turn-sum">大盤委買／委賣統計暫時抓不到。</p>';
+  const d0 = o.days[0], prev = o.days.slice(1, 6), avg = prev.length ? prev.reduce((a, d) => a + d.ratio, 0) / prev.length : null;
+  const wan = (v) => Math.round(v / 1e4).toLocaleString('en-US');
+  const vs = avg ? (d0.ratio > avg * 1.03 ? '高於' : d0.ratio < avg * 0.97 ? '低於' : '接近') : '';
+  return `<h4 class="turn-h4">大盤委買／委賣<small>（上市累計委託張數，收盤時）</small></h4>`
+    + `<p class="turn-sum">${esc(d0.date.slice(5).replace('-', '/'))} 委買 <b>${wan(d0.bidVol)} 萬張</b>、委賣 <b>${wan(d0.askVol)} 萬張</b>，委買是委賣的 <b>${d0.ratio.toFixed(2)} 倍</b>`
+    + `${avg ? `，${vs}前 ${prev.length} 天平均 ${avg.toFixed(2)} 倍` : ''}。</p>`
+    + '<div class="tscroll"><table class="qt num inst-mkt-t"><thead><tr><th>日期</th><th>委買（萬張）</th><th>委賣（萬張）</th><th>委買÷委賣</th></tr></thead><tbody>'
+    + o.days.map((d) => `<tr><td>${esc(d.date.slice(5).replace('-', '/'))}${d.time && d.time < '13:30' ? ` ${esc(d.time.slice(0, 5))}` : ''}</td><td>${wan(d.bidVol)}</td><td>${wan(d.askVol)}</td><td><b>${d.ratio.toFixed(2)}</b></td></tr>`).join('')
+    + '</tbody></table></div>'
+    + '<p class="inst-mkt-f"><small>委託包含之後撤掉的掛單，只能看出「想買的人多還是想賣的人多」，不等於實際成交；委買張數平常就比委賣多，比值高於平常代表買方掛單比平常積極，低於平常代表賣方比較積極。不是買賣建議。</small></p>';
 }
 function turnItem() {
   const d = state.turnover?.days?.[0];
@@ -1049,7 +1071,8 @@ function renderTurnMkt() {
         + `<td>${fin(d.change) ? `<span class="${tone(d.change)}">${d.change > 0 ? '+' : ''}${Math.round(d.change).toLocaleString('en-US')}</span>` : '—'}</td></tr>`;
     }).join('')
     + `</tbody></table></div><p class="inst-mkt-f"><button type="button" class="btn sm" id="turnMktMore">${turnDays > 10 ? '只看近 10 日' : '顯示近 20 日'}</button>`
-    + '<small>資料：證交所每日市場成交資訊；盤中為即時累計金額，收盤後才是全天的數字。成交金額放大代表交易熱絡，不代表漲或跌。</small></p>';
+    + '<small>資料：證交所每日市場成交資訊；盤中為即時累計金額，收盤後才是全天的數字。成交金額放大代表交易熱絡，不代表漲或跌。</small></p>'
+    + orderStatsHtml();
 }
 $('#indices').addEventListener('click', (e) => {
   if (!e.target.closest('#turnMktBtn')) return;
@@ -1057,6 +1080,7 @@ $('#indices').addEventListener('click', (e) => {
   store.set('kl-turn-mkt', turnOpen);
   renderIndices(lastIndices);
   renderTurnMkt();
+  if (turnOpen && !state.orderStats?.days) loadOrderStats();
 });
 $('#turnMkt').addEventListener('click', (e) => {
   if (!e.target.closest('#turnMktMore')) return;

@@ -103,3 +103,13 @@ test('parseTurnover／parseLiveTurnover 大盤成交金額（億元，新的在�
   assert.equal(live.value.toFixed(2), '10033.39');
   assert.equal(live.change.toFixed(2), '1050.22');
 });
+
+test('parseOrderStats 取收盤時的累計委買／委賣', async () => {
+  const { parseOrderStats } = await import('../lib/market.js');
+  const r = parseOrderStats({ data: [['09:00:00', '489,617', '7,383,201', '374,565', '1,572,063', '0', '0', '0'], ['13:30:00', '32,378,416', '28,211,914', '31,969,638', '16,084,101', '3,037,259', '12,712,266', '1,003,339']] }, '2026-11-10');
+  assert.equal(r.time, '13:30:00');
+  assert.equal(r.bidVol, 28211914);
+  assert.equal(r.askVol, 16084101);
+  assert.equal(r.ratio.toFixed(2), '1.75');
+  assert.equal(parseOrderStats({ data: [] }, 'x'), null);
+});
