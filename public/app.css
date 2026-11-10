@@ -608,3 +608,4 @@ table.qt.inst-mkt-t{min-width:0}
 .mnews-f{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:8px}
 .mnews-empty{margin:8px 0 0;color:var(--muted);font-size:13px}
 .mnews-src{color:var(--muted);font-size:11px}
+.turn-sum{margin:0 0 8px;font-size:13px}

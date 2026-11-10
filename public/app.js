@@ -1015,6 +1015,54 @@ $('#instMkt').addEventListener('click', (e) => {
   instMktDays = instMktDays > 10 ? 10 : 20;
   renderInstMkt();
 });
+
+// 大盤（上市）每日成交金額（億元）：指數列顯示今天（盤中是即時累計），點開看近 10 個交易日與 5／20 日平均
+let turnOpen = store.get('kl-turn-mkt', false), turnDays = 10;
+const yiAmt = (v) => (v >= 10000 ? `${(v / 10000).toFixed(2)} 兆` : `${Math.round(v).toLocaleString('en-US')} 億`);
+const avgOf = (arr) => (arr.length ? arr.reduce((a, d) => a + d.value, 0) / arr.length : null);
+async function loadTurnover() {
+  try { state.turnover = await api('/api/turnover'); } catch { return; }
+  renderIndices(lastIndices);
+  renderTurnMkt();
+}
+function turnItem() {
+  const d = state.turnover?.days?.[0];
+  if (!d) return '';
+  return `<button type="button" class="idx idx-btn" id="turnMktBtn" aria-expanded="${turnOpen}" aria-controls="turnMkt" title="上市股票當天的總成交金額（證交所）${d.live ? '，盤中為即時累計' : ''}"><span class="n">成交金額</span><b class="num">${yiAmt(d.value)}</b><span class="num muted">${esc(d.date.slice(5).replace('-', '/'))}${d.live ? ' 盤中' : ''} ${turnOpen ? '▴' : '▾'}</span></button>`;
+}
+function renderTurnMkt() {
+  const box = $('#turnMkt'), days = state.turnover?.days ?? [];
+  box.hidden = !turnOpen || !days.length;
+  if (box.hidden) return;
+  const rows = days.slice(0, turnDays);
+  // 5／20 日平均不含今天，才能拿今天去比
+  const past = days.slice(1), a5 = avgOf(past.slice(0, 5)), a20 = avgOf(past.slice(0, 20)), cur = days[0].value;
+  const cmp = (a) => (a ? `<span class="${tone(cur - a)}">${cur >= a ? '+' : ''}${((cur / a - 1) * 100).toFixed(0)}%</span>` : '—');
+  box.innerHTML = `<header class="inst-mkt-h"><h3>大盤成交金額</h3><small>上市股票・單位：億元</small></header>`
+    + `<p class="turn-sum">${esc(days[0].date.slice(5).replace('-', '/'))}${days[0].live ? `（盤中 ${esc(days[0].time ?? '')}）` : ''} <b>${Math.round(cur).toLocaleString('en-US')} 億</b>，比前 5 日平均 ${a5 ? Math.round(a5).toLocaleString('en-US') : '—'} 億 ${cmp(a5)}、前 20 日平均 ${a20 ? Math.round(a20).toLocaleString('en-US') : '—'} 億 ${cmp(a20)}</p>`
+    + '<div class="tscroll"><table class="qt num inst-mkt-t"><thead><tr><th>日期</th><th>成交金額</th><th>比前一日</th><th>加權指數</th><th>漲跌點數</th></tr></thead><tbody>'
+    + rows.map((d, i) => {
+      const prev = days[i + 1]?.value, diff = prev ? d.value / prev - 1 : null;
+      return `<tr><td>${esc(d.date.slice(5).replace('-', '/'))}${d.live ? ' 盤中' : ''}</td><td>${Math.round(d.value).toLocaleString('en-US')}</td>`
+        + `<td>${fin(diff) ? `<span class="${tone(diff)}">${diff > 0 ? '+' : ''}${(diff * 100).toFixed(0)}%</span>` : '—'}</td>`
+        + `<td>${fin(d.index) ? d.index.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'}</td>`
+        + `<td>${fin(d.change) ? `<span class="${tone(d.change)}">${d.change > 0 ? '+' : ''}${Math.round(d.change).toLocaleString('en-US')}</span>` : '—'}</td></tr>`;
+    }).join('')
+    + `</tbody></table></div><p class="inst-mkt-f"><button type="button" class="btn sm" id="turnMktMore">${turnDays > 10 ? '只看近 10 日' : '顯示近 20 日'}</button>`
+    + '<small>資料：證交所每日市場成交資訊；盤中為即時累計金額，收盤後才是全天的數字。成交金額放大代表交易熱絡，不代表漲或跌。</small></p>';
+}
+$('#indices').addEventListener('click', (e) => {
+  if (!e.target.closest('#turnMktBtn')) return;
+  turnOpen = !turnOpen;
+  store.set('kl-turn-mkt', turnOpen);
+  renderIndices(lastIndices);
+  renderTurnMkt();
+});
+$('#turnMkt').addEventListener('click', (e) => {
+  if (!e.target.closest('#turnMktMore')) return;
+  turnDays = turnDays > 10 ? 10 : 20;
+  renderTurnMkt();
+});
 function marketItem() {
   const f = state.market?.foreign;
   if (!f || !fin(f.oiNet)) return '';
@@ -1023,7 +1071,7 @@ function marketItem() {
 }
 function renderIndices(list) {
   lastIndices = list;
-  $('#indices').innerHTML = list.map((q) => { const d = q.exchange === '期貨' ? 0 : 2; return `<span class="idx"${q.contract ? ` title="${esc(q.contract)}・${esc(q.date || '')} ${esc(q.time || '')}"` : ''}><span class="n">${esc(q.name)}</span><b class="num">${q.price?.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) ?? '—'}</b><span class="num ${tone(q.change)}">${arrow(q.change)} ${q.change == null ? '—' : d ? f2(Math.abs(q.change)) : Math.abs(q.change).toFixed(0)} (${pct(q.changePct)})</span></span>`; }).join('') + marketItem() + instItem();
+  $('#indices').innerHTML = list.map((q) => { const d = q.exchange === '期貨' ? 0 : 2; return `<span class="idx"${q.contract ? ` title="${esc(q.contract)}・${esc(q.date || '')} ${esc(q.time || '')}"` : ''}><span class="n">${esc(q.name)}</span><b class="num">${q.price?.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) ?? '—'}</b><span class="num ${tone(q.change)}">${arrow(q.change)} ${q.change == null ? '—' : d ? f2(Math.abs(q.change)) : Math.abs(q.change).toFixed(0)} (${pct(q.changePct)})</span></span>`; }).join('') + marketItem() + instItem() + turnItem();
 }
 
 function renderStatus() {
@@ -1942,6 +1990,8 @@ $('#updBtn').addEventListener('click', () => location.reload());
 
 loadMarket();
 setInterval(loadMarket, 30 * 60 * 1000);
+loadTurnover();
+setInterval(loadTurnover, 60 * 1000); // 盤中成交金額每分鐘更新
 // 區塊收合：標題列右邊的按鈕，記住在這台裝置。展開時重畫裡面的圖表（收起時量不到寬度）
 const folded = new Set(store.get('kl-folded', []));
 document.querySelectorAll('.card > header.fund-head').forEach((head) => {

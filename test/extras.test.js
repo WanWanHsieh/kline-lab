@@ -88,3 +88,18 @@ test('parseInstTotals 大盤三大法人買賣超（億元，新的在前）', a
   assert.equal(d[1].dealer.toFixed(1), '-355.8');
   assert.equal(d[1].total.toFixed(1), '-963.6');
 });
+
+test('parseTurnover／parseLiveTurnover 大盤成交金額（億元，新的在前）', async () => {
+  const { parseTurnover, parseLiveTurnover } = await import('../lib/market.js');
+  const d = parseTurnover(
+    [{ Date: '1151106', TradeValue: '1321071858650', TAIEX: '39701.64', Change: '-1873.08' }, { Date: '1151109', TradeValue: '877025617232', TAIEX: '41661.70', Change: '1960.06' }],
+    { data: [['115/10/30', '13,112,939,113', '939,605,267,660', '6,365,634', '45,211.83', '-1,156.50']] },
+  );
+  assert.deepEqual(d.map((x) => x.date), ['2026-11-09', '2026-11-06', '2026-10-30']);
+  assert.equal(d[1].value.toFixed(0), '13211');
+  assert.equal(d[2].change, -1156.5);
+  const live = parseLiveTurnover({ d: '20261110', v: '1003339', z: '42711.92', y: '41661.70', t: '13:33:00' });
+  assert.equal(live.date, '2026-11-10');
+  assert.equal(live.value.toFixed(2), '10033.39');
+  assert.equal(live.change.toFixed(2), '1050.22');
+});
