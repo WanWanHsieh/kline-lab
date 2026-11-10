@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@900&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="app.css?v=20261110c">
+<link rel="stylesheet" href="app.css?v=20261110d">
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -61,7 +61,7 @@
   <section class="card hot" id="revPanel" aria-labelledby="revTitle" hidden>
     <header class="fund-head">
       <h2 id="revTitle">營收排行 <span class="asof" id="revAsOf"></span></h2>
-      <span class="src">資料來源：證交所、櫃買中心（每月 10 日前公布）</span>
+      <span class="src" id="revSrc">資料來源：證交所、櫃買中心（每月 10 日前公布）</span>
     </header>
     <div id="revBody"></div>
     <p class="f-note">年增＝跟去年同月比，月增＝跟上個月比，累計年增＝今年 1 月到當月合計跟去年同期比。EPS 和稅前淨利是官方綜合損益表的今年累計數（例如「前 2 季」＝上半年），每季公布一次。「今天新增／近 3 天新增」依網站記錄的、這家公司的營收第一次出現在官方資料的日期，官方資料每天更新一次，所以會比公司實際公布晚約一天。「排除一次性因素」會拿掉公司說明裡提到併入子公司、建案完工交屋的，以及證券業、去年同月營收不到 1 億卻年增 300% 以上的（低基期）。年增率很高時，要一起看營收規模和累計年增，確認是不是持續成長。營收成長不代表股價會漲，市場可能已經反映；這裡只是資料整理，不是買賣建議。</p>
@@ -489,6 +489,6 @@
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script type="module" src="app.js?v=20261110c"></script>
+<script type="module" src="app.js?v=20261110d"></script>
 </body>
 </html>

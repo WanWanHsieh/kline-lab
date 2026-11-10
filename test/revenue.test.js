@@ -47,3 +47,19 @@ test('parseIncome 讀出 EPS 與稅前淨利（各業別欄位名稱不同）', 
   ]);
   assert.deepEqual(r.map((x) => [x.code, x.eps, x.pretax, x.season]), [['2330', 49.33, 1550229773, 2], ['2881', 6.67, 16468262, 2], ['3324', 23.01, 2890000, 2]]);
 });
+
+test('parseMopsRevenue 解析公開資訊觀測站的當月營收彙總頁', async () => {
+  const { parseMopsRevenue } = await import('../lib/revrank.js');
+  const td = (v) => `<td align=right>${v}</td>`;
+  const html = '<table><tr><th>產業別：半導體業</th></tr><tr><th>公司代號</th></tr>'
+    + `<tr><td>2330</td><td>台積電</td>${td('586,890,319')}${td('511,857,399')}${td('367,473,051')}${td('14.65')}<TD align=right>59.71</TD>${td('4,485,617,293')}${td('3,130,436,902')}${td('43.29')}<td>因先進製程產品需求增加所致。</td></tr>`
+    + '<tr><td>合計</td></tr></table><table><tr><th>產業別：水泥工業</th></tr>'
+    + `<tr><td>1101</td><td>台泥</td>${td('16,357,176')}${td('14,321,556')}${td('13,882,248')}${td('14.21')}${td('17.83')}${td('129,405,701')}${td('123,320,545')}${td('4.93')}<td>-</td></tr></table>`;
+  const r = parseMopsRevenue(html, '上市', '11510');
+  assert.deepEqual(r.map((x) => [x.code, x.ind]), [['2330', '半導體業'], ['1101', '水泥工業']]);
+  assert.equal(r[0].rev.toFixed(1), '5868.9');
+  assert.equal(r[0].yoy, 59.71);
+  assert.equal(r[0].mom, 14.65);
+  assert.equal(r[0].cum, 43.29);
+  assert.equal(r[1].note, '');
+});

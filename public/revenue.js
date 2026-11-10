@@ -47,6 +47,10 @@ function render() {
   if (data.error) { box.innerHTML = `<p class="f-sum f-err">${esc(data.error)}</p>`; return; }
   const [y, m] = data.month.split('-');
   $('#revAsOf').textContent = `${y} 年 ${+m} 月營收${data.incomeQ ? `・EPS 為 ${data.incomeQ.replace(' Q', ' 年前 ')} 季累計` : ''}`;
+  // 月中以前證交所彙總檔還沒更新時，資料改從公開資訊觀測站來，公司還在陸續申報
+  $('#revSrc').textContent = data.source === 'mops'
+    ? `資料來源：公開資訊觀測站（各公司陸續申報中，目前 ${data.rows.length.toLocaleString('en-US')} 家；證交所彙總檔約月中更新）`
+    : '資料來源：證交所、櫃買中心（每月 10 日前公布）';
   const list = filterRevenue(data.rows, st);
   const focusQ = document.activeElement?.id === 'revQ';
   box.innerHTML = controls()
