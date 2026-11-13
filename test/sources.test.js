@@ -247,3 +247,16 @@ test('currentSession 只留結算休市（台北 06:00～07:59 重新開盤）�
   assert.deepEqual(currentSession(pts).map((p) => p.price), [2, 3, 4, 5]);
   assert.equal(currentSession(pts.slice(3)).length, 3); // 找不到休市空檔就全部保留
 });
+
+test('lastNightSession：從台指期近一分 K 取出最後一場夜盤（15:00～05:00）', async () => {
+  const { lastNightSession } = await import('../lib/sources.js');
+  const at = (d, h, m) => Date.UTC(2026, 10, d, h, m) / 1000 - 60; // minutes 的 time 是每分鐘開始
+  const mins = [
+    [11, 4, 59], [12, 13, 44], // 前一場夜盤的尾巴、前一天日盤
+    [12, 15, 1], [12, 23, 59], [13, 0, 0], [13, 5, 0], // 上一場夜盤（每分鐘結束的時間）
+    [13, 8, 45], [13, 13, 44], // 今天日盤
+  ].map(([d, h, m], i) => ({ time: at(d, h, m), close: 100 + i, volume: 1 }));
+  const n = lastNightSession(mins);
+  assert.deepEqual(n.map((p) => p.price), [102, 103, 104, 105]);
+  assert.equal(new Date(n.at(-1).time * 1000).toISOString().slice(11, 16), '05:00');
+});
