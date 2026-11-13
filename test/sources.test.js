@@ -260,3 +260,11 @@ test('lastNightSession：從台指期近一分 K 取出最後一場夜盤（15:0
   assert.deepEqual(n.map((p) => p.price), [102, 103, 104, 105]);
   assert.equal(new Date(n.at(-1).time * 1000).toISOString().slice(11, 16), '05:00');
 });
+
+test('parseTaifexBars：期交所 1 分線轉成每分鐘開始的 K 棒', async () => {
+  const { parseTaifexBars } = await import('../lib/sources.js');
+  const b = parseTaifexBars({ Quote: { CDate: '20261112' }, Field: ['T', 'O', 'H', 'L', 'C', 'V'], Ticks: [['150100', '10', '12', '9', '11', '5'], ['000100', '11', '11', '10', '10', '2']] });
+  assert.equal(new Date(b[0].time * 1000).toISOString().slice(11, 16), '15:00');
+  assert.deepEqual([b[0].open, b[0].high, b[0].low, b[0].close, b[0].volume], [10, 12, 9, 11, 5]);
+  assert.equal(new Date(b[1].time * 1000).toISOString().slice(0, 16), '2026-11-13T00:00'); // 跨午夜加一天
+});
