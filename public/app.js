@@ -1561,10 +1561,10 @@ function renderIdxCharts() {
     if (c.v) { c.chart.removeSeries(c.v); c.v = null; }
     // 每分鐘成交量（大盤是成交金額）長條：比前一分鐘漲用漲色、跌用跌色。只有當日走勢有
     const hasVol = !x.range && x.points.some((q) => q.vol > 0);
-    c.chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.12, bottom: hasVol ? 0.3 : 0.08 } });
+    c.chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.12, bottom: hasVol ? 0.36 : 0.08 } });
     if (hasVol) {
       c.v = c.chart.addHistogramSeries({ priceScaleId: 'vol', priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false });
-      c.chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.75, bottom: 0 }, visible: false });
+      c.chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.68, bottom: 0 }, visible: false });
       // 開盤、收盤集合競價那一分鐘的量是平常的幾十倍，會把其他長條壓扁；高度最多畫到中位數的 4 倍
       const vs = x.points.filter((q) => Number.isFinite(q.vol));
       const sorted = vs.map((q) => q.vol).filter((v) => v > 0).sort((a, b) => a - b);
