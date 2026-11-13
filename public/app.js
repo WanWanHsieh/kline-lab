@@ -1516,6 +1516,7 @@ setOvOpen(store.get('kl-ov-open', false));
 
 // 大盤／台指期當日走勢：展開才載入，之後跟著輪詢最多每分鐘更新一次。
 // 後端的時間是「台北時間當成 UTC」，所以這裡一律用 UTC 顯示時:分
+const idxBig = { key: null, c: null }; // 放大中的走勢圖
 const idxc = { open: false, series: null, charts: new Map(), at: 0, busy: false, range: store.get('kl-idx-range', '1d') };
 const hhmm = (t) => { const d = new Date(t * 1000); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
 // 走勢圖的時間：當日是秒數（時:分），1 月以上是日期字串或 {year, month, day}（月/日）
@@ -1552,45 +1553,101 @@ function renderIdxCharts() {
     box.innerHTML = list.map((x) => `<div class="mini"><div class="mini-h" data-k="${esc(x.key)}"></div><div class="mini-c" data-c="${esc(x.key)}"></div></div>`).join('');
     list.forEach((x) => idxc.charts.set(x.key, { chart: LC.createChart(box.querySelector(`[data-c="${x.key}"]`), miniOpts()), s: null }));
   }
-  const p = palette();
   for (const x of list) {
-    const c = idxc.charts.get(x.key), d = x.key.startsWith('TXF') ? 0 : 2;
-    const base = x.prevClose ?? x.points[0].price, last = x.points.at(-1).price, chg = last - base;
+    const c = idxc.charts.get(x.key);
     c.chart.applyOptions(miniOpts());
-    if (c.s) c.chart.removeSeries(c.s);
-    if (c.v) { c.chart.removeSeries(c.v); c.v = null; }
-    // 每分鐘成交量（大盤是成交金額）長條：比前一分鐘漲用漲色、跌用跌色。只有當日走勢有
-    const hasVol = !x.range && x.points.some((q) => q.vol > 0);
-    c.chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.12, bottom: hasVol ? 0.36 : 0.08 } });
-    if (hasVol) {
-      c.v = c.chart.addHistogramSeries({ priceScaleId: 'vol', priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false });
-      c.chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.68, bottom: 0 }, visible: false });
-      // 開盤、收盤集合競價那一分鐘的量是平常的幾十倍，會把其他長條壓扁；高度最多畫到中位數的 4 倍
-      const vs = x.points.filter((q) => Number.isFinite(q.vol));
-      const sorted = vs.map((q) => q.vol).filter((v) => v > 0).sort((a, b) => a - b);
-      const cap = (sorted[sorted.length >> 1] || 1) * 4;
-      c.v.setData(vs.map((q, i) => ({
-        time: q.time, value: Math.min(q.vol, cap), color: alpha(i && q.price < vs[i - 1].price ? p.down : p.up, '99'),
-      })));
-    }
-    // 高於基準的部分用漲色、低於的用跌色：當日的基準是昨收（期貨為參考價），1 月以上是期間起點的收盤
-    c.s = c.chart.addBaselineSeries({
-      baseValue: { type: 'price', price: base }, lineWidth: 2, priceLineVisible: false,
-      topLineColor: p.up, topFillColor1: alpha(p.up, '40'), topFillColor2: alpha(p.up, '08'),
-      bottomLineColor: p.down, bottomFillColor1: alpha(p.down, '08'), bottomFillColor2: alpha(p.down, '40'),
-      priceFormat: { type: 'price', precision: d, minMove: 10 ** -d },
-    });
-    c.s.setData(x.points.map((q) => ({ time: q.time, value: q.price })));
-    c.s.createPriceLine({ price: base, color: p.muted, lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false });
-    c.chart.timeScale().fitContent();
-    // 高低點用交易所公布的值（1 分鐘線只有每分鐘收盤，會漏掉盤中極值）
-    const hi = x.high ?? Math.max(...x.points.map((q) => q.price)), lo = x.low ?? Math.min(...x.points.map((q) => q.price));
-    const fmt = (v) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-    const span = x.range ? `<span class="num ${tone(chg)}">${pct(chg / base)}</span>` : '';
-    $(`#idxCharts [data-k="${x.key}"]`).innerHTML = `<span class="n">${esc(x.name)}</span><b class="num ${tone(chg)}">${fmt(last)} ${arrow(chg)}${fmt(Math.abs(chg))}</b>${span}`
-      + `<span class="num r">${x.range ? `${esc(miniTime(x.from))} 起・` : ''}高 ${fmt(hi)}・低 ${fmt(lo)}${hasVol ? `・${x.volUnit === '億' ? '成交' : '量'} ${Math.round(x.points.reduce((a, q) => a + (q.vol || 0), 0)).toLocaleString('en-US')} ${esc(x.volUnit || '')}` : ''}</span>`;
+    $(`#idxCharts [data-k="${x.key}"]`).innerHTML = paintIdx(c, x, true);
   }
+  if (idxBig.key) openIdxBig(idxBig.key, true); // 放大圖開著時一起更新，保留目前的縮放位置
 }
+// 把一個指數畫到圖上（小圖與放大圖共用），回傳標題列的 HTML
+function paintIdx(c, x, fit) {
+  const p = palette(), d = x.key.startsWith('TXF') ? 0 : 2;
+  const base = x.prevClose ?? x.points[0].price, last = x.points.at(-1).price, chg = last - base;
+  if (c.s) c.chart.removeSeries(c.s);
+  if (c.v) { c.chart.removeSeries(c.v); c.v = null; }
+  // 每分鐘成交量（大盤是成交金額）長條：比前一分鐘漲用漲色、跌用跌色。只有當日走勢有
+  const hasVol = !x.range && x.points.some((q) => q.vol > 0);
+  c.chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.12, bottom: hasVol ? 0.36 : 0.08 } });
+  if (hasVol) {
+    c.v = c.chart.addHistogramSeries({ priceScaleId: 'vol', priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false });
+    c.chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.68, bottom: 0 }, visible: false });
+    // 開盤、收盤集合競價那一分鐘的量是平常的幾十倍，會把其他長條壓扁；高度最多畫到中位數的 4 倍
+    const vs = x.points.filter((q) => Number.isFinite(q.vol));
+    const sorted = vs.map((q) => q.vol).filter((v) => v > 0).sort((a, b) => a - b);
+    const cap = (sorted[sorted.length >> 1] || 1) * 4;
+    c.v.setData(vs.map((q, i) => ({
+      time: q.time, value: Math.min(q.vol, cap), color: alpha(i && q.price < vs[i - 1].price ? p.down : p.up, '99'),
+    })));
+  }
+  // 高於基準的部分用漲色、低於的用跌色：當日的基準是昨收（期貨為參考價），1 月以上是期間起點的收盤
+  c.s = c.chart.addBaselineSeries({
+    baseValue: { type: 'price', price: base }, lineWidth: 2, priceLineVisible: false,
+    topLineColor: p.up, topFillColor1: alpha(p.up, '40'), topFillColor2: alpha(p.up, '08'),
+    bottomLineColor: p.down, bottomFillColor1: alpha(p.down, '08'), bottomFillColor2: alpha(p.down, '40'),
+    priceFormat: { type: 'price', precision: d, minMove: 10 ** -d },
+  });
+  c.s.setData(x.points.map((q) => ({ time: q.time, value: q.price })));
+  c.s.createPriceLine({ price: base, color: p.muted, lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false });
+  if (fit) c.chart.timeScale().fitContent();
+  // 高低點用交易所公布的值（1 分鐘線只有每分鐘收盤，會漏掉盤中極值）
+  const hi = x.high ?? Math.max(...x.points.map((q) => q.price)), lo = x.low ?? Math.min(...x.points.map((q) => q.price));
+  const fmt = (v) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const span = x.range ? `<span class="num ${tone(chg)}">${pct(chg / base)}</span>` : '';
+  return `<span class="n">${esc(x.name)}</span><b class="num ${tone(chg)}">${fmt(last)} ${arrow(chg)}${fmt(Math.abs(chg))}</b>${span}`
+    + `<span class="num r">${x.range ? `${esc(miniTime(x.from))} 起・` : ''}高 ${fmt(hi)}・低 ${fmt(lo)}${hasVol ? `・${x.volUnit === '億' ? '成交' : '量'} ${Math.round(x.points.reduce((a, q) => a + (q.vol || 0), 0)).toLocaleString('en-US')} ${esc(x.volUnit || '')}` : ''}</span>`;
+}
+
+// ---------- 點小圖放大：可縮放、拖曳，游標（手機按住）顯示該時間點的價格與成交量 ----------
+function bigOpts() {
+  return {
+    ...miniOpts(),
+    rightPriceScale: { visible: true, borderVisible: false },
+    handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+    handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: true },
+    crosshair: { mode: LC.CrosshairMode.Magnet },
+  };
+}
+function openIdxBig(key, refresh = false) {
+  const x = (idxc.series || []).find((s) => s.key === key);
+  const dlg = $('#idxBig');
+  if (!x?.points.length) { if (refresh) closeIdxBig(); return; }
+  if (!refresh || !idxBig.c) {
+    closeIdxBig(false);
+    if (!dlg.open) dlg.showModal(); // 先打開才量得到圖的寬度，fitContent 才會把整段畫進來
+    idxBig.c = { chart: LC.createChart($('#idxBigChart'), bigOpts()), s: null, v: null };
+    idxBig.c.chart.subscribeCrosshairMove((prm) => idxBigInfo(prm));
+  }
+  idxBig.key = key;
+  idxBig.c.chart.applyOptions(bigOpts());
+  $('#idxBigHead').innerHTML = paintIdx(idxBig.c, x, !refresh);
+  idxBigInfo(null);
+}
+// 游標所在時間點的價格與成交量（實際數字，不是長條的顯示高度）
+function idxBigInfo(prm) {
+  const x = (idxc.series || []).find((s) => s.key === idxBig.key);
+  const el = $('#idxBigInfo');
+  if (!x) return;
+  const q = prm?.time != null ? x.points.find((pt) => pt.time === prm.time) : null;
+  if (!q) { el.textContent = matchMedia('(pointer: coarse)').matches ? '兩指縮放、單指左右滑；按住圖可看該時間點的數字' : '滾輪縮放、按住拖曳左右移動；滑鼠移到圖上看該時間點的數字'; return; }
+  const d = x.key.startsWith('TXF') ? 0 : 2, base = x.prevClose ?? x.points[0].price;
+  const v = Number.isFinite(q.vol) && !x.range ? `・${x.volUnit === '億' ? '成交' : '量'} ${q.vol.toLocaleString('en-US', { maximumFractionDigits: x.volUnit === '億' ? 1 : 0 })} ${x.volUnit}` : '';
+  el.innerHTML = `${esc(miniTime(q.time))}・<b class="num ${tone(q.price - base)}">${q.price.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })}</b>（${pct((q.price - base) / base)}）${v}`;
+}
+function closeIdxBig(closeDlg = true) {
+  if (idxBig.c) { idxBig.c.chart.remove(); idxBig.c = null; }
+  idxBig.key = null;
+  if (closeDlg && $('#idxBig').open) $('#idxBig').close();
+}
+$('#idxCharts').addEventListener('click', (e) => {
+  const m = e.target.closest('.mini');
+  if (m) openIdxBig(m.querySelector('[data-k]').dataset.k);
+});
+$('#idxBigClose').addEventListener('click', () => closeIdxBig());
+$('#idxBig').addEventListener('close', () => closeIdxBig(false));
+// 點對話框外面（背景）也關閉
+$('#idxBig').addEventListener('click', (e) => { if (e.target === $('#idxBig')) closeIdxBig(); });
+
 async function loadIdxCharts(force = false) {
   // 當日每分鐘更新；1 月以上是日線，10 分鐘更新一次就夠
   if (!idxc.open || idxc.busy || (!force && Date.now() - idxc.at < (idxc.range === '1d' ? 60000 : 600000))) return;
