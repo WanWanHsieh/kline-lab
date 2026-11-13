@@ -80,7 +80,7 @@ const routes = {
   '/api/k5': async (p) => fetchDayTrade(requireSymbol(p)),
   '/api/bars': async (p) => fetchBars(requireSymbol(p), p.get('interval')),
   '/api/overview': async (p) => {
-    const symbols = [...new Set((p.get('symbols') || '').split(',').map(normalizeSymbol).filter(Boolean))].slice(0, 50);
+    const symbols = [...new Set((p.get('symbols') || '').split(',').map(normalizeSymbol).filter(Boolean))].slice(0, 100);
     if (!symbols.length) throw new HttpError(400, '請提供 symbols 參數');
     return fetchOverview(symbols);
   },

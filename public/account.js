@@ -3,9 +3,10 @@
 
 const $ = (s) => document.querySelector(s);
 const SYMBOL = /^[A-Z0-9.^=-]{1,15}$/;
-const MAX = 50;
+export const MAX_WATCH = 100;
+const MAX = MAX_WATCH;
 
-// 合併兩份清單：保留順序、去重、過濾格式不對的代號，最多 50 檔
+// 合併兩份清單：保留順序、去重、過濾格式不對的代號，最多 100 檔
 export function mergeWatch(...lists) {
   const out = [];
   for (const list of lists) for (const s of list ?? []) {

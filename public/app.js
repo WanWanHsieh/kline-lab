@@ -7,7 +7,7 @@ import { renderSummary } from './summary.js';
 import { renderProfile } from './profile.js';
 import { analyze } from './ta.js';
 import { renderOverview } from './overview.js';
-import { initAccount, saveWatch, mergeWatch, loadPrefs, savePrefs, onAuth, loadVisitStats } from './account.js';
+import { initAccount, saveWatch, mergeWatch, MAX_WATCH, loadPrefs, savePrefs, onAuth, loadVisitStats } from './account.js';
 import { initNotes, loadNotes } from './notes.js';
 import { initHot } from './hot.js';
 import { initRevenue } from './revenue.js';
@@ -1447,10 +1447,14 @@ async function poll() {
   if ((bg && !Object.keys(state.alerts).length) || !state.symbol) return;
   const syms = [...new Set([state.symbol, ...state.watch, ...Object.keys(state.alerts)])];
   try {
-    const [qr, ir] = await Promise.all([
-      api(`/api/quote?symbols=${encodeURIComponent(syms.join(','))}`),
+    // 伺服器一次最多回 40 檔報價，自選股多時分批抓
+    const batches = [];
+    for (let i = 0; i < syms.length; i += 40) batches.push(syms.slice(i, i + 40));
+    const [qrs, ir] = await Promise.all([
+      Promise.all(batches.map((b, i) => api(`/api/quote?symbols=${encodeURIComponent(b.join(','))}`).catch((e) => { if (i === 0) throw e; return { quotes: [] }; }))),
       api('/api/indices').catch(() => null),
     ]);
+    const qr = { quotes: qrs.flatMap((r) => r.quotes) };
     qr.quotes.forEach((q) => { if (q && !q.error) state.quotes.set(q.symbol, q); });
     checkAlerts();
     if (ir) renderIndices(ir.indices);
@@ -1712,6 +1716,7 @@ $('#tickers').addEventListener('click', (e) => {
 $('#starBtn').addEventListener('click', () => {
   const s = state.symbol;
   if (!s) return;
+  if (!state.watch.includes(s) && state.watch.length >= MAX_WATCH) { toast(`自選股最多 ${MAX_WATCH} 檔，請先移除一些再加入`); return; }
   state.watch = state.watch.includes(s) ? state.watch.filter((x) => x !== s) : [...state.watch, s];
   persistWatch();
   renderTickers(); renderQuote();

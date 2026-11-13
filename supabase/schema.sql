@@ -5,10 +5,14 @@ create table if not exists public.watchlists (
   user_id    uuid primary key references auth.users (id) on delete cascade,
   symbols    text[] not null default '{}',
   updated_at timestamptz not null default now(),
-  -- 防止塞入過量資料：最多 50 檔、每個代號 1–15 字元
-  constraint watchlists_max_symbols check (cardinality(symbols) <= 50),
+  -- 防止塞入過量資料：最多 100 檔、每個代號 1–15 字元
+  constraint watchlists_max_symbols check (cardinality(symbols) <= 100),
   constraint watchlists_symbol_format check (array_to_string(symbols, ',') ~ '^([A-Z0-9.^=-]{1,15}(,[A-Z0-9.^=-]{1,15})*)?$')
 );
+
+-- 已經建好的資料表：把上限從 50 檔改成 100 檔（重複執行也沒關係）
+alter table public.watchlists drop constraint if exists watchlists_max_symbols;
+alter table public.watchlists add constraint watchlists_max_symbols check (cardinality(symbols) <= 100);
 
 -- 每次更新自動記錄時間
 create or replace function public.watchlists_touch() returns trigger

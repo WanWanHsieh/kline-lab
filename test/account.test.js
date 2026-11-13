@@ -7,7 +7,7 @@ test('mergeWatch 保留順序、去重、轉大寫並過濾格式錯誤', () => 
   assert.deepEqual(mergeWatch(null, undefined, ['^TWII']), ['^TWII']);
 });
 
-test('mergeWatch 最多 50 檔（與資料表的限制一致）', () => {
-  const many = Array.from({ length: 60 }, (_, i) => String(1000 + i));
-  assert.equal(mergeWatch(many).length, 50);
+test('mergeWatch 最多 100 檔（與資料表的限制一致）', () => {
+  const many = Array.from({ length: 120 }, (_, i) => String(1000 + i));
+  assert.equal(mergeWatch(many).length, 100);
 });
