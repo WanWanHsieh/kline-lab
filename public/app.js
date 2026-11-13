@@ -1558,6 +1558,21 @@ function renderIdxCharts() {
     const base = x.prevClose ?? x.points[0].price, last = x.points.at(-1).price, chg = last - base;
     c.chart.applyOptions(miniOpts());
     if (c.s) c.chart.removeSeries(c.s);
+    if (c.v) { c.chart.removeSeries(c.v); c.v = null; }
+    // 每分鐘成交量（大盤是成交金額）長條：比前一分鐘漲用漲色、跌用跌色。只有當日走勢有
+    const hasVol = !x.range && x.points.some((q) => q.vol > 0);
+    c.chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.12, bottom: hasVol ? 0.3 : 0.08 } });
+    if (hasVol) {
+      c.v = c.chart.addHistogramSeries({ priceScaleId: 'vol', priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false });
+      c.chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.75, bottom: 0 }, visible: false });
+      // 開盤、收盤集合競價那一分鐘的量是平常的幾十倍，會把其他長條壓扁；高度最多畫到中位數的 4 倍
+      const vs = x.points.filter((q) => Number.isFinite(q.vol));
+      const sorted = vs.map((q) => q.vol).filter((v) => v > 0).sort((a, b) => a - b);
+      const cap = (sorted[sorted.length >> 1] || 1) * 4;
+      c.v.setData(vs.map((q, i) => ({
+        time: q.time, value: Math.min(q.vol, cap), color: alpha(i && q.price < vs[i - 1].price ? p.down : p.up, '99'),
+      })));
+    }
     // 高於基準的部分用漲色、低於的用跌色：當日的基準是昨收（期貨為參考價），1 月以上是期間起點的收盤
     c.s = c.chart.addBaselineSeries({
       baseValue: { type: 'price', price: base }, lineWidth: 2, priceLineVisible: false,
@@ -1573,7 +1588,7 @@ function renderIdxCharts() {
     const fmt = (v) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
     const span = x.range ? `<span class="num ${tone(chg)}">${pct(chg / base)}</span>` : '';
     $(`#idxCharts [data-k="${x.key}"]`).innerHTML = `<span class="n">${esc(x.name)}</span><b class="num ${tone(chg)}">${fmt(last)} ${arrow(chg)}${fmt(Math.abs(chg))}</b>${span}`
-      + `<span class="num r">${x.range ? `${esc(miniTime(x.from))} 起・` : ''}高 ${fmt(hi)}・低 ${fmt(lo)}</span>`;
+      + `<span class="num r">${x.range ? `${esc(miniTime(x.from))} 起・` : ''}高 ${fmt(hi)}・低 ${fmt(lo)}${hasVol ? `・${x.volUnit === '億' ? '成交' : '量'} ${Math.round(x.points.reduce((a, q) => a + (q.vol || 0), 0)).toLocaleString('en-US')} ${esc(x.volUnit || '')}` : ''}</span>`;
   }
 }
 async function loadIdxCharts(force = false) {
