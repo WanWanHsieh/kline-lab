@@ -2,6 +2,7 @@ import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import {
   HttpError, normalizeSymbol, fetchQuotes, fetchHistory, fetchIntraday, fetchBars, fetchIndices, fetchIndexCharts, fetchIndexRange, fetchIndexCandles, search,
 } from './lib/sources.js';
@@ -33,9 +34,26 @@ const MIME = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
-function sendJSON(res, status, body) {
-  res.writeHead(status, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(body));
+// 壓縮：瀏覽器支援 gzip、內容是文字而且超過 1 KB 才壓（小檔案壓了反而沒省多少）
+const COMPRESSIBLE = /^(text\/|application\/(json|manifest\+json)|image\/svg)/;
+const wantsGzip = (req) => /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+function send(req, res, status, headers, body, gzCache = null) {
+  const buf = Buffer.isBuffer(body) ? body : Buffer.from(body);
+  const h = { ...headers, Vary: 'Accept-Encoding' };
+  if (buf.length > 1024 && COMPRESSIBLE.test(h['Content-Type'] || '') && wantsGzip(req)) {
+    const gz = gzCache ? gzCache() : gzipSync(buf, { level: 6 });
+    res.writeHead(status, { ...h, 'Content-Encoding': 'gzip', 'Content-Length': gz.length });
+    res.end(gz);
+    return;
+  }
+  res.writeHead(status, { ...h, 'Content-Length': buf.length });
+  res.end(buf);
+}
+// 靜態檔壓縮後的結果依 ETag 快取，同一個版本只壓一次
+const gzStatic = new Map();
+
+function sendJSON(req, res, status, body) {
+  send(req, res, status, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' }, JSON.stringify(body));
 }
 
 function requireSymbol(params) {
@@ -109,14 +127,20 @@ async function serveStatic(pathname, req, res) {
   try {
     const info = await stat(file);
     const etag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
-    const headers = { 'Cache-Control': 'no-cache', ETag: etag };
+    const headers = { 'Cache-Control': 'no-cache', ETag: etag, Vary: 'Accept-Encoding' };
     if (req.headers['if-none-match'] === etag) {
       res.writeHead(304, headers).end();
       return;
     }
     const body = await readFile(file);
-    res.writeHead(200, { ...headers, 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
-    res.end(body);
+    const key = `${file}|${etag}`;
+    send(req, res, 200, { ...headers, 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' }, body, () => {
+      if (!gzStatic.has(key)) {
+        if (gzStatic.size > 200) gzStatic.clear();
+        gzStatic.set(key, gzipSync(body, { level: 9 }));
+      }
+      return gzStatic.get(key);
+    });
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
   }
@@ -126,15 +150,15 @@ async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost'); // 不用請求帶來的 Host，格式怪的 Host 也不會出錯
   const route = routes[url.pathname];
   if (!route) {
-    if (url.pathname.startsWith('/api/')) return sendJSON(res, 404, { error: '沒有這個 API' });
+    if (url.pathname.startsWith('/api/')) return sendJSON(req, res, 404, { error: '沒有這個 API' });
     return serveStatic(url.pathname, req, res);
   }
   try {
-    sendJSON(res, 200, await route(url.searchParams));
+    sendJSON(req, res, 200, await route(url.searchParams));
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;
     if (status === 500) console.error(e);
-    sendJSON(res, status, { error: e instanceof HttpError ? e.message : '伺服器錯誤' });
+    sendJSON(req, res, status, { error: e instanceof HttpError ? e.message : '伺服器錯誤' });
   }
 }
 

@@ -16,6 +16,12 @@ test('伺服器遇到格式錯誤的網址回 400 且不會當掉', async () => 
     assert.equal((await fetch(`${base}/%E0%A4%A`)).status, 400);
     assert.equal((await fetch(`${base}/%`)).status, 400);
     assert.equal((await fetch(`${base}/healthz`)).status, 200);
+    // 大的文字檔會壓縮；瀏覽器不支援時照原樣送
+    const gz = await fetch(`${base}/app.js`, { headers: { 'Accept-Encoding': 'gzip' } });
+    assert.equal(gz.headers.get('content-encoding'), 'gzip');
+    assert.ok((await gz.text()).includes('import'));
+    const plain = await fetch(`${base}/app.js`, { headers: { 'Accept-Encoding': 'identity' } });
+    assert.equal(plain.headers.get('content-encoding'), null);
     assert.equal(child.exitCode, null);
   } finally {
     child.kill();
