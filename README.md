@@ -1,5 +1,7 @@
 # K線研究室
 
+[![Tests](https://github.com/WanWanHsieh/kline-lab/actions/workflows/test.yml/badge.svg)](https://github.com/WanWanHsieh/kline-lab/actions/workflows/test.yml)
+
 即時股價與技術分析網站。台股報價來自臺灣證券交易所「基本市況報導」（含五檔委買委賣），歷史 K 線、當日走勢與美股等其他市場來自 Yahoo Finance。
 
 需要 Node.js 18 以上。
