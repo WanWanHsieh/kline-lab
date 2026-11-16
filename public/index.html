@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@900&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="app.css?v=20261113f">
+<link rel="stylesheet" href="app.css?v=20261116a">
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -50,6 +50,7 @@
   <section class="card inst-mkt" id="turnMkt" hidden aria-label="大盤成交金額"></section>
   <div class="idx-range ranges" id="idxRange" role="group" aria-label="走勢期間" hidden>
     <button type="button" data-r="1d" aria-pressed="true">當日</button>
+    <button type="button" data-r="5d" aria-pressed="false">1 週</button>
     <button type="button" data-r="1mo" aria-pressed="false">1 月</button>
     <button type="button" data-r="3mo" aria-pressed="false">3 月</button>
     <button type="button" data-r="6mo" aria-pressed="false">6 月</button>
@@ -424,6 +425,7 @@
 <dialog class="idx-big" id="idxBig" aria-label="走勢圖放大">
   <div class="idx-big-top"><div class="mini-h" id="idxBigHead"></div><button class="btn sm" type="button" id="idxBigClose" aria-label="關閉">✕</button></div>
   <div class="tabs idx-big-mode" id="idxBigMode" role="group" aria-label="圖表類型"><button type="button" data-m="line" aria-pressed="true">走勢</button><button type="button" data-m="candle" aria-pressed="false">K線</button></div>
+  <div class="tabs idx-big-mode" id="idxBigPer" role="group" aria-label="K 線週期" hidden><button type="button" data-p="d" aria-pressed="true">日K</button><button type="button" data-p="w" aria-pressed="false">週K</button></div>
   <div class="idx-big-c" id="idxBigChart"></div>
   <p class="idx-big-info" id="idxBigInfo"></p>
 </dialog>
@@ -462,6 +464,6 @@
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script type="module" src="app.js?v=20261113f"></script>
+<script type="module" src="app.js?v=20261116a"></script>
 </body>
 </html>

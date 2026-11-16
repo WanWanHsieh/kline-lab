@@ -268,3 +268,13 @@ test('parseTaifexBars：期交所 1 分線轉成每分鐘開始的 K 棒', async
   assert.deepEqual([b[0].open, b[0].high, b[0].low, b[0].close, b[0].volume], [10, 12, 9, 11, 5]);
   assert.equal(new Date(b[1].time * 1000).toISOString().slice(0, 16), '2026-11-13T00:00'); // 跨午夜加一天
 });
+
+test('parseIntraday30：只留最後 N 個交易日，前面多留一點當起點；台股量換成億元', async () => {
+  const { parseIntraday30 } = await import('../lib/sources.js');
+  const ts = (d, h) => Date.UTC(2026, 10, d, h) / 1000 - 28800;
+  const r = { meta: { gmtoffset: 28800 }, timestamp: [ts(9, 13), ts(10, 9), ts(10, 13), ts(11, 9)], indicators: { quote: [{ close: [1, 2, 3, 4], open: [1, 2, 3, 4], high: [1, 2, 3, 4], low: [1, 2, 3, 4], volume: [100, 200, 300, 400] }] } };
+  const p = parseIntraday30(r, 2, 100);
+  assert.deepEqual(p.map((x) => x.price), [1, 2, 3, 4].slice(0)); // 11/9 最後一點當起點，再加 11/10、11/11
+  assert.equal(p[1].vol, 2);
+  assert.deepEqual(parseIntraday30(r, 1, 100).map((x) => x.price), [3, 4]);
+});

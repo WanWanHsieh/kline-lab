@@ -1516,13 +1516,14 @@ setOvOpen(store.get('kl-ov-open', false));
 
 // 大盤／台指期當日走勢：展開才載入，之後跟著輪詢最多每分鐘更新一次。
 // 後端的時間是「台北時間當成 UTC」，所以這裡一律用 UTC 顯示時:分
-const idxBig = { key: null, c: null, mode: store.get('kl-idx-mode', 'line'), cand: new Map(), shown: null }; // 放大中的走勢圖；mode：line 走勢／candle K 線
+const idxBig = { key: null, c: null, mode: store.get('kl-idx-mode', 'line'), per: store.get('kl-idx-per', 'd'), cand: new Map(), shown: null }; // 放大中的走勢圖；mode：line 走勢／candle K 線
 const idxc = { open: false, series: null, charts: new Map(), at: 0, busy: false, range: store.get('kl-idx-range', '1d') };
 const hhmm = (t) => { const d = new Date(t * 1000); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
 // 走勢圖的時間：當日是秒數（時:分），1 月以上是日期字串或 {year, month, day}（月/日）
 // 1 年以上是週線，顯示 年/月 才分得出是哪一年
+const mdOf = (t) => { const d = new Date(t * 1000); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; };
 const miniTime = (t) => {
-  if (typeof t === 'number') return hhmm(t);
+  if (typeof t === 'number') return idxc.range === '5d' ? `${mdOf(t)} ${hhmm(t)}` : hhmm(t);
   const [y, m, d] = typeof t === 'string' ? t.split('-').map(Number) : [t.year, t.month, t.day];
   return idxc.range.endsWith('y') ? `${y}/${m}` : `${m}/${d}`;
 };
@@ -1535,7 +1536,7 @@ function miniOpts() {
     grid: { vertLines: { visible: false }, horzLines: { color: p.line } },
     // 手機上兩欄很窄，價格軸會擠掉一半寬度；上方標題已有價格與高低點，就不顯示軸
     rightPriceScale: { visible: innerWidth > 600, borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.08 } },
-    timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true, tickMarkFormatter: (t) => miniTime(t) },
+    timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true, tickMarkFormatter: (t, type) => (typeof t === 'number' && idxc.range === '5d' ? (type <= 2 ? mdOf(t) : hhmm(t)) : miniTime(t)) },
     localization: { locale: 'zh-TW', timeFormatter: (t) => miniTime(t) },
     crosshair: { mode: LC.CrosshairMode.Magnet },
     handleScroll: false, handleScale: false,
@@ -1567,7 +1568,7 @@ function paintIdx(c, x, fit, candles = null) {
   if (c.s) c.chart.removeSeries(c.s);
   if (c.v) { c.chart.removeSeries(c.v); c.v = null; }
   // 每分鐘成交量（大盤是成交金額）長條：比前一分鐘漲用漲色、跌用跌色。只有當日走勢有
-  const hasVol = !x.range && x.points.some((q) => q.vol > 0);
+  const hasVol = (!x.range || x.range === '5d') && x.points.some((q) => q.vol > 0);
   if (candles) paintCandles(c, candles, base, d, fit);
   else {
   c.chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.12, bottom: hasVol ? 0.36 : 0.08 } });
@@ -1622,11 +1623,26 @@ function paintCandles(c, candles, base, d, fit) {
   c.s.createPriceLine({ price: base, color: p.muted, lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false });
   if (fit) c.chart.timeScale().fitContent();
 }
+// 1～6 個月的日 K 可以合併成週 K（每週一開始；開＝第一天開盤、收＝最後一天收盤）
+const PER_RANGES = ['1mo', '3mo', '6mo'];
+const idxWeekly = () => PER_RANGES.includes(idxc.range) && idxBig.per === 'w';
+function toWeekly(bars) {
+  const out = [];
+  for (const b of bars) {
+    const d = new Date(`${b.time}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); // 這週的星期一
+    const wk = d.toISOString().slice(0, 10), last = out.at(-1);
+    if (last?.wk === wk) { last.high = Math.max(last.high, b.high); last.low = Math.min(last.low, b.low); last.close = b.close; last.end = b.time; }
+    else out.push({ wk, time: b.time, end: b.time, open: b.open, high: b.high, low: b.low, close: b.close });
+  }
+  return out;
+}
 // 放大圖的 K 線資料：當日向伺服器拿 5 分 K（1 分鐘內不重抓）；1 月以上直接用日／週線的開高低收
 function idxCandles(x) {
   if (x.range) {
-    return x.points.filter((q) => Number.isFinite(q.open) && Number.isFinite(q.high) && Number.isFinite(q.low))
-      .map((q) => ({ time: q.time, open: q.open, high: q.high, low: q.low, close: q.price }));
+    const bars = x.points.filter((q) => Number.isFinite(q.open) && Number.isFinite(q.high) && Number.isFinite(q.low))
+      .map((q) => ({ time: q.time, open: q.open, high: q.high, low: q.low, close: q.price, vol: q.vol }));
+    return idxWeekly() ? toWeekly(bars) : bars;
   }
   const c = idxBig.cand.get(x.key);
   const had = !!c?.list?.length;
@@ -1664,6 +1680,9 @@ function openIdxBig(key, refresh = false) {
   idxBig.key = key;
   idxBig.c.chart.applyOptions(bigOpts());
   $('#idxBigMode').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.m === idxBig.mode));
+  // 日 K／週 K 切換：只有 K 線模式、期間 1～6 個月時顯示
+  $('#idxBigPer').hidden = !(idxBig.mode === 'candle' && PER_RANGES.includes(idxc.range));
+  $('#idxBigPer').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.p === idxBig.per));
   const candles = idxBig.mode === 'candle' ? idxCandles(x) : null;
   // K 線還在載入（或沒有資料）時先畫走勢線
   idxBig.shown = candles?.length ? candles : null;
@@ -1677,17 +1696,17 @@ function idxBigInfo(prm) {
   if (!x) return;
   const d = x.key.startsWith('TXF') ? 0 : 2, base = x.prevClose ?? x.points[0].price;
   const nf = (v) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-  const volTxt = (v) => (Number.isFinite(v) && !x.range ? `・${x.volUnit === '億' ? '成交' : '量'} ${v.toLocaleString('en-US', { maximumFractionDigits: x.volUnit === '億' ? 1 : 0 })} ${x.volUnit}` : '');
+  const volTxt = (v) => (Number.isFinite(v) && (!x.range || x.range === '5d') ? `・${x.volUnit === '億' ? '成交' : '量'} ${v.toLocaleString('en-US', { maximumFractionDigits: x.volUnit === '億' ? 1 : 0 })} ${x.volUnit}` : '');
   const b = idxBig.shown && prm?.time != null ? idxBig.shown.find((k) => k.time === prm.time) : null;
   if (b) {
-    const t = typeof b.time === 'number' ? `${hhmm(b.time)} 起 5 分鐘` : miniTime(b.time);
+    const t = typeof b.time === 'number' ? `${miniTime(b.time)} 起 ${x.range === '5d' ? 30 : 5} 分鐘` : b.wk ? `${miniTime(b.time)}～${miniTime(b.end)} 這週` : miniTime(b.time);
     el.innerHTML = `${esc(t)}・開 ${nf(b.open)}・高 <span class="up">${nf(b.high)}</span>・低 <span class="down">${nf(b.low)}</span>・收 <b class="num ${tone(b.close - b.open)}">${nf(b.close)}</b>${volTxt(b.vol)}`;
     return;
   }
   const q = !idxBig.shown && prm?.time != null ? x.points.find((pt) => pt.time === prm.time) : null;
   if (!q) {
     const loading = idxBig.mode === 'candle' && !idxBig.shown ? 'K 線載入中（或暫時沒有資料），先顯示走勢。' : '';
-    const unit = idxBig.shown ? (x.range ? `每根是一${idxc.range.endsWith('y') ? '週' : '天'}；` : '每根是 5 分鐘；') : '';
+    const unit = !idxBig.shown ? '' : x.range === '5d' ? '每根是 30 分鐘；' : x.range ? `每根是一${idxc.range.endsWith('y') || idxWeekly() ? '週' : '天'}；` : '每根是 5 分鐘；';
     el.textContent = loading + unit + (matchMedia('(pointer: coarse)').matches ? '兩指縮放、單指左右滑；按住圖可看該時間點的數字' : '滾輪縮放、按住拖曳左右移動；滑鼠移到圖上看該時間點的數字');
     return;
   }
@@ -1703,6 +1722,14 @@ $('#idxCharts').addEventListener('click', (e) => {
   if (m) openIdxBig(m.querySelector('[data-k]').dataset.k);
 });
 $('#idxBigClose').addEventListener('click', () => closeIdxBig());
+// 日 K／週 K 切換（記住上次的選擇）
+$('#idxBigPer').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-p]');
+  if (!b || b.dataset.p === idxBig.per || !idxBig.key) return;
+  idxBig.per = b.dataset.p;
+  store.set('kl-idx-per', idxBig.per);
+  openIdxBig(idxBig.key);
+});
 // 走勢／K 線切換（記住上次的選擇）
 $('#idxBigMode').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-m]');
@@ -1719,15 +1746,21 @@ async function loadIdxCharts(force = false) {
   // 當日每分鐘更新；1 月以上是日線，10 分鐘更新一次就夠
   if (!idxc.open || idxc.busy || (!force && Date.now() - idxc.at < (idxc.range === '1d' ? 60000 : 600000))) return;
   idxc.busy = true;
+  const range = idxc.range;
   try {
-    idxc.series = (await api(`/api/index-charts?range=${idxc.range}`)).series;
-    idxc.at = Date.now();
-    renderIdxCharts();
+    const series = (await api(`/api/index-charts?range=${range}`)).series;
+    if (range === idxc.range) {
+      idxc.series = series;
+      idxc.at = Date.now();
+      renderIdxCharts();
+    }
   } catch (e) {
-    if (!idxc.series) $('#idxCharts').innerHTML = `<p class="idx-empty">走勢載入失敗：${esc(e.message)}</p>`;
+    if (!idxc.series && range === idxc.range) $('#idxCharts').innerHTML = `<p class="idx-empty">走勢載入失敗：${esc(e.message)}</p>`;
   } finally {
     idxc.busy = false;
   }
+  // 載入途中切換了期間：丟掉舊期間的資料，改抓新的
+  if (range !== idxc.range) loadIdxCharts(true);
 }
 function setIdxOpen(on) {
   idxc.open = on;
@@ -1745,7 +1778,7 @@ function setIdxRange(r) {
   store.set('kl-idx-range', r);
   $('#idxRange').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.r === r));
 }
-setIdxRange(['1d', '1mo', '3mo', '6mo', '1y', '2y', '3y'].includes(idxc.range) ? idxc.range : '1d');
+setIdxRange(['1d', '5d', '1mo', '3mo', '6mo', '1y', '2y', '3y'].includes(idxc.range) ? idxc.range : '1d');
 $('#idxRange').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-r]');
   if (!b || b.dataset.r === idxc.range) return;
