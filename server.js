@@ -96,6 +96,8 @@ function setSecurityHeaders(res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Content-Security-Policy', CSP);
+  // HSTS：瀏覽器對 HTTP 回應會忽略此標頭，所以本機開發不受影響；不加 preload
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
 }
 
 // ---------- 速率限制（只套在 /api/*） ----------
@@ -276,6 +278,31 @@ const server = http.createServer((req, res) => {
   });
 });
 process.on('unhandledRejection', (e) => console.error('unhandledRejection', e));
+
+// ---------- 優雅關閉 ----------
+// Render 部署時送 SIGTERM（寬限 30 秒）：停止接受新連線、關掉閒置 keep-alive，讓進行中的請求處理完再結束。
+// 超過 SHUTDOWN_TIMEOUT_MS 仍未結束就強制斷線並以 exit(1) 結束。重複訊號只處理一次。
+const SHUTDOWN_TIMEOUT_MS = 10 * 1000;
+let shuttingDown = false;
+function shutdown(reason, code) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`收到 ${reason}，開始優雅關閉`);
+  setTimeout(() => {
+    console.error(`關閉逾時（${SHUTDOWN_TIMEOUT_MS / 1000} 秒），強制結束`);
+    server.closeAllConnections();
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT_MS).unref();
+  server.close(() => process.exit(code));
+  server.closeIdleConnections();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM', 0));
+process.on('SIGINT', () => shutdown('SIGINT', 0));
+process.on('uncaughtException', (e) => {
+  console.error('uncaughtException', e);
+  if (shuttingDown) process.exit(1); // 關閉途中又出錯：不再等待
+  shutdown('uncaughtException', 1);
+});
 
 server.listen(PORT, () => {
   console.log(`K線研究室 running at http://localhost:${PORT}`);
