@@ -13,6 +13,7 @@ const assertJsonHeaders = (r) => {
   assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(r.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
   assert.ok(r.headers.get('content-security-policy'));
+  assert.equal(r.headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains');
   assert.equal(r.headers.get('vary'), 'Accept-Encoding');
 };
 

@@ -25,7 +25,7 @@
 | 效能 | 伺服器端分層快取（報價 4–5 秒、走勢 20 秒、日 K 10 分鐘、財報 6–12 小時），多人同時開也不會重複打資料來源；文字回應 gzip 壓縮（`app.js` 125 KB → 41 KB），靜態檔用 ETag 做 304 |
 | 瀏覽器端 AI | Kronos 時間序列模型轉成 ONNX，用 `onnxruntime-web` 在 Web Worker 裡執行，畫面不卡；另由 GitHub Actions 每個交易日盤後批次計算清單股票並自動部署 |
 | 零成本維運 | Render 免費方案 750 小時／月由兩個服務共用，用 GitHub Actions 只在交易時段喚醒（約 130 小時／月）；Supabase 用 RLS 讓每個人只能讀寫自己的自選股 |
-| 品質 | 109 個 `node:test` 單元／整合測試（資料解析、指標計算、API 伺服器），每次 push 由 GitHub Actions 自動執行 |
+| 品質 | 近 200 個 `node:test` 單元／整合測試（資料解析、指標計算、API 伺服器），每次 push 由 GitHub Actions 自動執行 |
 | 無框架前端 | 原生 ES Modules + [lightweight-charts](https://github.com/tradingview/lightweight-charts)，不需要打包工具；PWA 可加到手機主畫面 |
 
 ## 架構
@@ -51,7 +51,7 @@ flowchart LR
   S --> T & M & Y
   UI -- 登入與同步 --> DB
   UI --> W
-  GA -- 推送結果 --> S
+  GA -- 預測結果 commit 回 main，Render 自動部署 --> S
 ```
 
 ## 功能
