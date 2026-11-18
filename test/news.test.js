@@ -39,7 +39,7 @@ test('classifyWithClaude 送出 fallbacks 與結構化輸出，並依編號對�
           sent = params;
           return {
             stop_reason: 'end_turn',
-            model: 'claude-opus-5-5',
+            model: 'claude-sonnet-5-5',
             parsed_output: { items: [{ id: 1, sentiment: 'bearish', reason: '營收衰退' }], summary: '摘要' },
           };
         },
@@ -51,7 +51,7 @@ test('classifyWithClaude 送出 fallbacks 與結構化輸出，並依編號對�
     { title: 'A 營收衰退', source: 's', date: '2026-10-06T00:00:00.000Z' },
   ];
   const r = await classifyWithClaude('A（1234）', items, fake);
-  assert.equal(sent.model, 'claude-opus-5-5');
+  assert.equal(sent.model, 'claude-sonnet-5-5');
   assert.equal(sent.fallbacks, 'default');
   assert.deepEqual(sent.betas, ['server-side-fallback-2026-07-01']);
   assert.equal(sent.output_config.format.type, 'json_schema');
