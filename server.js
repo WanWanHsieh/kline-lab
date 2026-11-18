@@ -235,7 +235,15 @@ async function serveStatic(pathname, req, res) {
 }
 
 async function handle(req, res) {
-  const url = new URL(req.url, 'http://localhost'); // 不用請求帶來的 Host，格式怪的 Host 也不會出錯
+  let url;
+  try {
+    url = new URL(req.url, 'http://localhost'); // 不用請求帶來的 Host，格式怪的 Host 也不會出錯
+  } catch {
+    // 網址無法解析（例如 //）：回 400，不帶任何內部訊息
+    if (req.url.startsWith('/api/')) return sendJSON(req, res, 400, { error: '網址格式錯誤' });
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Bad request');
+    return;
+  }
   if (rateLimited(req, res, url)) return;
   const route = routes[url.pathname];
   if (!route) {

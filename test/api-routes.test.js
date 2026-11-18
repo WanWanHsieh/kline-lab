@@ -181,26 +181,31 @@ test('query string 特殊字元（壞編碼、超長、重複參數）不會讓 
 });
 
 test('未處理錯誤只回通用訊息：不洩漏堆疊、檔案路徑或錯誤類型，server 繼續服務', async () => {
-  // /api/index-charts?range=constructor 會在 lib/sources.js 丟出 TypeError（不打網路），目前回 500
-  // （應該回 400，見回報的 bug）。這裡只鎖住「不管 400 或 500 都不能洩漏內部資訊」。
+  // 原型鏈屬性名稱不能通過白名單：一律 400 '不支援的期間'（不打網路、不洩漏內部資訊）
   for (const range of ['constructor', '__proto__', 'hasOwnProperty', 'toString']) {
     const r = await srv.get(`/api/index-charts?range=${range}`);
-    assert.ok([400, 500].includes(r.status), `${range} -> ${r.status}`);
+    assert.equal(r.status, 400, `${range} -> ${r.status}`);
     assertJsonHeaders(r);
     const text = await r.text();
-    const body = JSON.parse(text);
-    assert.deepEqual(Object.keys(body), ['error']);
+    assert.equal(text, '{"error":"不支援的期間"}');
     assert.ok(!/TypeError|iterable|\bat \w+|\.js|node:|stack|C:\\|\/home\//i.test(text), text);
-    if (r.status === 500) assert.equal(body.error, '伺服器錯誤');
   }
   assert.equal((await srv.get('/healthz')).status, 200);
   assert.equal(srv.child.exitCode, null);
 });
 
-test('網址無法解析（//）時回 4xx/5xx 空 body（目前為 500），不洩漏堆疊，server 不會當掉', async () => {
+test('/api/bars：interval 為原型鏈屬性名稱時回 400（驗證階段就擋下，不打上游）', async () => {
+  for (const iv of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+    const r = await srv.get(`/api/bars?symbol=2330&interval=${iv}`);
+    assert.equal(r.status, 400, iv);
+    assert.deepEqual(await r.json(), { error: '不支援的 K 線週期' });
+  }
+});
+
+test('網址無法解析（//）時回 400 純文字，不洩漏堆疊，server 不會當掉', async () => {
   const r = await srv.raw('GET', '//');
-  assert.ok([400, 500].includes(r.status), `status ${r.status}`);
-  assert.equal(r.body, '');
+  assert.equal(r.status, 400);
+  assert.equal(r.body, 'Bad request');
   assert.equal(r.headers['x-content-type-options'], 'nosniff');
   assert.ok(r.headers['content-security-policy']);
   assert.equal((await srv.get('/healthz')).status, 200);
