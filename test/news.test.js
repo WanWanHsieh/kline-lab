@@ -126,3 +126,12 @@ test('newsReaction：盤中新聞算當天、收盤後與休市日算下一個�
   const s = reactionStats([{ sentiment: 'bullish' }, { sentiment: 'bearish' }, { sentiment: 'neutral' }], [a, { d0: -1 }, { d0: 3 }]);
   assert.deepEqual(s, { bullish: { up: 1, n: 1 }, bearish: { up: 0, n: 1 } });
 });
+
+test('newsPayload 回應不含內部偵錯欄位 verifyErrors，且統計正確', async () => {
+  const { newsPayload } = await import('../lib/news.js');
+  const result = { items: [{ sentiment: 'bullish' }, { sentiment: 'bearish' }, { sentiment: 'bullish' }], summary: '摘要', method: 'keywords' };
+  const r = newsPayload({ symbol: '2330', name: '台積電', result, note: '', now: 1 });
+  assert.equal(Object.hasOwn(r, 'verifyErrors'), false);
+  assert.deepEqual(r.counts, { bullish: 2, bearish: 1, neutral: 0 });
+  assert.deepEqual([r.symbol, r.name, r.fetchedAt, r.summary], ['2330', '台積電', 1, '摘要']);
+});
