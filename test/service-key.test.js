@@ -180,3 +180,71 @@ test('markSeen 失敗（HTTP 非 2xx、例外）會記 log，且不含 key 與�
   const all = logs.join('\n');
   assert.ok(!all.includes(SERVICE) && !all.includes('secret-host'));
 });
+
+// ---------- supabaseAuthHeaders：新版 sb_ key 與舊版 JWT key ----------
+const SB_SECRET = 'sb_secret_TEST-key-789';
+const JWT_KEY = 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.test-signature';
+
+test('supabaseAuthHeaders：sb_ 開頭（新版 secret／publishable）只回 apikey，沒有 Authorization', async () => {
+  const { supabaseAuthHeaders } = await import('../lib/supakey.js');
+  assert.deepEqual(supabaseAuthHeaders(SB_SECRET), { apikey: SB_SECRET });
+  assert.deepEqual(supabaseAuthHeaders('sb_publishable_TEST-abc'), { apikey: 'sb_publishable_TEST-abc' });
+  assert.ok(!('Authorization' in supabaseAuthHeaders(SB_SECRET)));
+});
+
+test('supabaseAuthHeaders：JWT 形式（舊版 legacy key）同時回 apikey 與 Bearer', async () => {
+  const { supabaseAuthHeaders } = await import('../lib/supakey.js');
+  assert.deepEqual(supabaseAuthHeaders(JWT_KEY), { apikey: JWT_KEY, Authorization: `Bearer ${JWT_KEY}` });
+});
+
+// ---------- 轉送標頭：依 key 形式決定是否帶 Authorization ----------
+test('markSeen：sb_ 形式的 key 只送 apikey，不送 Authorization', async () => {
+  const saved = { fetch: globalThis.fetch, u: process.env.SUPABASE_URL, k: process.env.SUPABASE_SERVICE_KEY };
+  Object.assign(process.env, { SUPABASE_URL: 'http://fake.invalid', SUPABASE_SERVICE_KEY: SB_SECRET });
+  let seen;
+  globalThis.fetch = async (url, init) => { seen = { url, init }; return new Response('[]', { status: 200 }); };
+  try {
+    await markSeen('2026-11', ['2330']);
+    assert.equal(seen.init.headers.apikey, SB_SECRET);
+    assert.ok(!('Authorization' in seen.init.headers), '不應有 Authorization');
+    assert.equal(seen.init.headers['Content-Type'], 'application/json');
+  } finally {
+    globalThis.fetch = saved.fetch;
+    for (const [k, v] of [['SUPABASE_URL', saved.u], ['SUPABASE_SERVICE_KEY', saved.k]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
+
+// 假 Supabase 收集請求，給 /api/visit 測試用
+async function withFakeSupabase(key, fn) {
+  const got = [];
+  const fk = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => { got.push({ url: req.url, headers: req.headers, body }); res.writeHead(200).end(); });
+  });
+  await new Promise((ok) => fk.listen(0, '127.0.0.1', ok));
+  try {
+    const s = await startServer({ SUPABASE_URL: `http://127.0.0.1:${fk.address().port}`, SUPABASE_ANON_KEY: ANON, SUPABASE_SERVICE_KEY: key });
+    try { await fn(s, got); } finally { await s.stop(); }
+  } finally { await new Promise((ok) => fk.close(ok)); }
+}
+
+test('/api/visit：sb_ 形式的 key 轉送時只有 apikey，沒有 Authorization', async () => {
+  await withFakeSupabase(SB_SECRET, async (s, got) => {
+    assert.equal((await visit(s, uuid(8))).status, 200);
+    await waitFor(() => got.length >= 1);
+    assert.equal(got[0].url, '/rest/v1/rpc/record_visit');
+    assert.equal(got[0].headers.apikey, SB_SECRET);
+    assert.equal(got[0].headers.authorization, undefined);
+    assert.ok(!s.stderr().includes(SB_SECRET));
+  });
+});
+
+test('/api/visit：JWT 形式的 key 轉送時 apikey 與 Authorization 都有', async () => {
+  await withFakeSupabase(JWT_KEY, async (s, got) => {
+    assert.equal((await visit(s, uuid(9))).status, 200);
+    await waitFor(() => got.length >= 1);
+    assert.equal(got[0].headers.apikey, JWT_KEY);
+    assert.equal(got[0].headers.authorization, `Bearer ${JWT_KEY}`);
+  });
+});
