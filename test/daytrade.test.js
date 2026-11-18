@@ -65,3 +65,31 @@ test('cdpLevels 用書上雲豹能源的例子驗算（前一天高 206.5、低 
   assert.deepEqual([211, 209, 205, 201, 199].map((p) => cdpZone(p, z)), ['aboveAH', 'nhAh', 'mid', 'alNl', 'belowAL']);
   assert.equal(cdpLevels(null, 1, 1), null);
 });
+
+test('dayTradeEligibility 兩份清單都是空陣列時回 null（資料不明）', () => {
+  assert.equal(dayTradeEligibility('2330', [], []), null);
+  assert.equal(dayTradeEligibility('2330', [], null), null);
+  assert.equal(dayTradeEligibility('2330', [{ Code: '2317' }], []), null);
+});
+
+test('dayTradeEligibility 兩份清單都有資料卻沒這檔才判定不能當沖', () => {
+  assert.deepEqual(dayTradeEligibility('9999', [{ Code: '2317' }], [{ 證券代號: '6488' }]), { ok: false, sellFirst: false });
+  assert.deepEqual(dayTradeEligibility('2317', [{ Code: '2317' }], []), { ok: true, sellFirst: true });
+});
+
+test('list 收到空陣列時丟錯且不快取，上游恢復後重新抓；呼叫端 eligibility 仍為 null', async () => {
+  const { list } = await import('../lib/daytrade.js');
+  const realFetch = globalThis.fetch;
+  let calls = 0, body = '[]';
+  const url = 'https://example.test/oa-empty-case';
+  try {
+    globalThis.fetch = async () => { calls++; return new Response(body); };
+    const a = await Promise.allSettled([list(url)]); // fetchDayTrade 就是這樣呼叫，失敗時 value 為 undefined
+    assert.equal(a[0].status, 'rejected');
+    assert.equal(dayTradeEligibility('2330', a[0].value ?? null, a[0].value ?? null), null);
+    body = '[{"Code":"2330","Suspension":""}]';
+    const b = await list(url);
+    assert.equal(calls, 2, '空結果不應被快取');
+    assert.deepEqual(dayTradeEligibility('2330', b, null), { ok: true, sellFirst: true });
+  } finally { globalThis.fetch = realFetch; }
+});

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sma, rsi, kd, crossed, mergeLive, twTick, limitState, percentileRank, quantile } from '../public/indicators.js';
+import { sma, ema, macd, relativeSeries, relativeReturn, rsi, kd, crossed, mergeLive, twTick, limitState, percentileRank, quantile } from '../public/indicators.js';
 
 test('sma', () => {
   const o = sma([1, 2, 3, 4, 5], 3);
@@ -112,4 +112,69 @@ test('limitState 漲停／跌停判斷', () => {
   assert.equal(limitState({ price: 51.7, prevClose: 47 }), 'up');
   assert.equal(limitState({ price: 42.3, prevClose: 47 }), 'down');
   assert.equal(limitState({ price: null, prevClose: 47 }), null);
+});
+
+test('rsi 價格完全持平時為 50（中性），不是 100', () => {
+  const o = rsi(Array(20).fill(10));
+  assert.equal(o.at(-1), 50);
+  assert.equal(o[14], 50);
+});
+
+test('mergeLive 同日報價缺欄位時保留既有 K 棒的 open/high/low/volume', () => {
+  const bars = [{ time: '2026-10-08', open: 1, high: 2, low: 1, close: 1.5, volume: 500 }];
+  assert.equal(mergeLive(bars, { date: '2026-10-08', price: 3 }), true);
+  assert.deepEqual(bars[0], { time: '2026-10-08', open: 1, high: 3, low: 1, close: 3, volume: 500 });
+  mergeLive(bars, { date: '2026-10-08', price: 2, volume: 800 });
+  assert.equal(bars[0].volume, 800);
+  assert.equal(bars[0].high, 3);
+});
+
+test('sma 遇 NaN 只影響含 NaN 的窗口，之後恢復', () => {
+  assert.deepEqual(sma([1, 2, NaN, 4, 5, 6, 7], 2), [NaN, 1.5, NaN, NaN, 4.5, 5.5, 6.5]);
+});
+
+test('ema 遇 NaN 該點為 NaN，之後從前一個有效值接續', () => {
+  const o = ema([1, 2, NaN, 4], 3);
+  const clean = ema([1, 2, 4], 3);
+  assert.ok(Number.isNaN(o[2]));
+  assert.equal(o[3], clean[2]);
+  assert.ok(Number.isNaN(ema([NaN, 5, 6], 3)[0]));
+  assert.equal(ema([NaN, 5, 6], 3)[1], 5);
+  const m = macd([...Array(40).fill(10), NaN, ...Array(10).fill(11)]);
+  assert.ok(Number.isFinite(m.dif.at(-1)));
+});
+
+test('relativeSeries / relativeReturn 基準收盤為 0 時不回 Infinity', () => {
+  const bars = [{ time: 'a', close: 10 }, { time: 'b', close: 11 }];
+  const rs = relativeSeries(bars, [{ time: 'a', close: 0 }, { time: 'b', close: 0 }]);
+  rs.forEach((v) => assert.ok(Number.isNaN(v)));
+  assert.equal(relativeReturn(bars, [{ time: 'a', close: 0 }, { time: 'b', close: 5 }], 1), null);
+  assert.equal(relativeReturn([{ time: 'a', close: 0 }, { time: 'b', close: 1 }], [{ time: 'a', close: 1 }, { time: 'b', close: 2 }], 1), null);
+  // 正常資料
+  const ok = relativeReturn(bars, [{ time: 'a', close: 100 }, { time: 'b', close: 110 }], 1);
+  assert.ok(Math.abs(ok.rel) < 1e-9);
+});
+
+test('mergeLive 防護：price 為 NaN/0 不合併', () => {
+  const bars = [{ time: '2026-10-08', open: 1, high: 2, low: 1, close: 1.5, volume: 500 }];
+  const snap = JSON.stringify(bars);
+  assert.equal(mergeLive(bars, { date: '2026-10-08', price: NaN }), false);
+  assert.equal(mergeLive(bars, { date: '2026-10-08', price: 0 }), false);
+  assert.equal(mergeLive(bars, { date: '2026-10-09', price: NaN }), false);
+  assert.equal(JSON.stringify(bars), snap);
+});
+
+test('mergeLive 防護：last.high/low 為 null 或 q.high/low 為 NaN 時不把極值壓成 0', () => {
+  const bars = [{ time: '2026-10-08', open: 1, high: null, low: null, close: 1.5, volume: 500 }];
+  mergeLive(bars, { date: '2026-10-08', price: 3, high: NaN, low: NaN });
+  assert.equal(bars[0].high, 3);
+  assert.equal(bars[0].low, 3);
+});
+
+test('mergeLive 防護：報價 volume 為 0 不覆蓋當日量，>0 才覆蓋', () => {
+  const bars = [{ time: '2026-10-08', open: 1, high: 2, low: 1, close: 1.5, volume: 500 }];
+  mergeLive(bars, { date: '2026-10-08', price: 2, volume: 0 });
+  assert.equal(bars[0].volume, 500);
+  mergeLive(bars, { date: '2026-10-08', price: 2, volume: 900 });
+  assert.equal(bars[0].volume, 900);
 });

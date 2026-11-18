@@ -1,22 +1,27 @@
 // 技術指標：輸入為收盤價陣列或 K 棒陣列，輸出與輸入等長，資料不足處為 NaN
 
+// 規則：只有「窗口內含非有限值（NaN 等）」的點是 NaN，窗口移開後自動恢復。
+// 非有限值不進累加值，只用計數追蹤，避免 NaN 汙染之後所有點
 export function sma(a, n) {
   const o = new Array(a.length).fill(NaN);
-  let s = 0;
+  let s = 0, bad = 0;
   for (let i = 0; i < a.length; i++) {
-    s += a[i];
-    if (i >= n) s -= a[i - n];
-    if (i >= n - 1) o[i] = s / n;
+    if (Number.isFinite(a[i])) s += a[i]; else bad++;
+    if (i >= n) { if (Number.isFinite(a[i - n])) s -= a[i - n]; else bad--; }
+    if (i >= n - 1 && !bad) o[i] = s / n;
   }
   return o;
 }
 
+// 規則：輸入為非有限值（NaN 等）的點輸出 NaN，但不更新內部狀態；
+// 下一個有效值沿用「前一個有效 ema」接續。第一個有效值之前輸出 NaN，第一個有效值本身即為 ema 起點
 export function ema(a, n) {
   const o = [];
   const k = 2 / (n + 1);
   let p;
   for (let i = 0; i < a.length; i++) {
-    p = i ? a[i] * k + p * (1 - k) : a[i];
+    if (!Number.isFinite(a[i])) { o.push(NaN); continue; }
+    p = p === undefined ? a[i] : a[i] * k + p * (1 - k);
     o.push(p);
   }
   return o;
@@ -36,6 +41,9 @@ export function boll(c, n = 20, m = 2) {
   return { mid, up, dn };
 }
 
+// 平均漲跌皆為 0（價格完全持平）時回 50（中性），只有跌幅為 0 才是 100
+const rsiVal = (g, l) => (l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l));
+
 // Wilder RSI
 export function rsi(c, n = 14) {
   const o = new Array(c.length).fill(NaN);
@@ -45,11 +53,11 @@ export function rsi(c, n = 14) {
     const G = Math.max(ch, 0), L = Math.max(-ch, 0);
     if (i <= n) {
       g += G; l += L;
-      if (i === n) { g /= n; l /= n; o[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l); }
+      if (i === n) { g /= n; l /= n; o[i] = rsiVal(g, l); }
     } else {
       g = (g * (n - 1) + G) / n;
       l = (l * (n - 1) + L) / n;
-      o[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+      o[i] = rsiVal(g, l);
     }
   }
   return o;
@@ -138,19 +146,34 @@ export function limitState(q) {
 
 // 把即時報價併入日 K：同一天就更新最後一根，新的一天就加一根
 export function mergeLive(bars, q) {
-  if (!q || !q.date || q.price == null || !bars.length) return false;
+  // price 必須是大於 0 的有限數（0 視為無成交）；NaN 不可寫進 K 棒
+  if (!q || !q.date || !(Number.isFinite(q.price) && q.price > 0) || !bars.length) return false;
   const last = bars[bars.length - 1];
   if (q.date < last.time) return false;
-  const bar = {
-    time: q.date,
-    open: q.open ?? last.close,
-    high: Math.max(q.high ?? q.price, q.price),
-    low: Math.min(q.low ?? q.price, q.price),
-    close: q.price,
-    volume: q.volume ?? 0,
-  };
-  if (q.date === last.time) bars[bars.length - 1] = bar;
-  else bars.push(bar);
+  const fin = (x) => Number.isFinite(x);
+  // 只把有限值納入極值，避免 null/NaN 把高低點拉到 0 或 NaN
+  const hi = (...v) => Math.max(...v.filter(fin));
+  const lo = (...v) => Math.min(...v.filter(fin));
+  if (q.date === last.time) {
+    // 同一天：以既有 K 棒為基礎，報價沒給的欄位保留原值；
+    // volume 是當日累計量，只有報價量 > 0 才覆蓋（開盤試撮為 0 不蓋掉）
+    bars[bars.length - 1] = {
+      ...last,
+      high: hi(last.high, q.high, q.price),
+      low: lo(last.low, q.low, q.price),
+      close: q.price,
+      volume: fin(q.volume) && q.volume > 0 ? q.volume : last.volume,
+    };
+  } else {
+    bars.push({
+      time: q.date,
+      open: q.open ?? last.close,
+      high: hi(q.high, q.price),
+      low: lo(q.low, q.price),
+      close: q.price,
+      volume: q.volume ?? 0,
+    });
+  }
   return true;
 }
 
@@ -163,7 +186,9 @@ export function relativeSeries(bars, idxBars) {
   for (let i = 0; i < bars.length; i++) {
     lastIdx = idx.get(bars[i].time) ?? lastIdx;
     if (lastIdx == null) continue;
-    if (!base) base = { c: bars[i].close, x: lastIdx };
+    // 基準或收盤為 0／無效時不計算（回 NaN，圖表跳過該點），避免 Infinity
+    if (!base && bars[i].close > 0 && lastIdx > 0) base = { c: bars[i].close, x: lastIdx };
+    if (!base || !(lastIdx > 0)) continue;
     out[i] = (bars[i].close / base.c) / (lastIdx / base.x) * 100;
   }
   return out;
@@ -176,7 +201,7 @@ export function relativeReturn(bars, idxBars, k) {
   const idx = new Map(idxBars.map((b) => [b.time, b.close]));
   const at = (i) => { for (let j = i; j >= 0; j--) { const v = idx.get(bars[j].time); if (v != null) return v; } return null; };
   const x0 = at(n - k), x1 = at(n);
-  if (!x0 || !x1) return null;
+  if (!(x0 > 0) || !(x1 > 0) || !(bars[n - k].close > 0)) return null;
   const stock = bars[n].close / bars[n - k].close - 1, index = x1 / x0 - 1;
   return { stock, index, rel: stock - index };
 }
