@@ -3,7 +3,8 @@
 --
 -- 執行順序（務必照做）：
 --   1. 先部署新版程式（後端新增 /api/visit，前端改打它；月營收改用 service key）。
---   2. 在 Render 設定環境變數 SUPABASE_SERVICE_KEY（Supabase → Project Settings → API 的 service_role key）。
+--   2. 在 Render 設定環境變數 SUPABASE_SERVICE_KEY（Supabase → Project Settings → API Keys → Secret keys 的 sb_secret_...，建議；
+--      舊版 legacy service_role key 也可用，但 Supabase 預計 2027 年初停用）。
 --   3. 確認網站正常後，才執行本檔。
 -- 確認 service key 有效（執行本檔前務必做）：
 --   a. Render Logs 沒有「record_visit 失敗」或「mark_revenue_seen 失敗」的訊息，也沒有「SUPABASE_SERVICE_KEY 未設定」。
