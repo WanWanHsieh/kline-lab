@@ -29,11 +29,19 @@ test('limiter：Map 有上限，sweep 清掉已補滿的桶子', () => {
   assert.equal(l.size(), 0);
 });
 
-test('clientIp 取 x-forwarded-for 第一個值，格式怪就退回連線位址', () => {
-  const mk = (xff) => ({ headers: xff === undefined ? {} : { 'x-forwarded-for': xff }, socket: { remoteAddress: '9.9.9.9' } });
-  assert.equal(clientIp(mk('1.2.3.4, 10.0.0.1')), '1.2.3.4');
-  assert.equal(clientIp(mk('<script>')), '9.9.9.9');
-  assert.equal(clientIp(mk(undefined)), '9.9.9.9');
+test('clientIp：cf-connecting-ip -> true-client-ip -> 連線位址，且完全不信 x-forwarded-for', () => {
+  const mk = (headers = {}) => ({ headers, socket: { remoteAddress: '9.9.9.9' } });
+  assert.equal(clientIp(mk({ 'cf-connecting-ip': '1.2.3.4', 'true-client-ip': '5.6.7.8' })), '1.2.3.4');
+  assert.equal(clientIp(mk({ 'true-client-ip': '5.6.7.8' })), '5.6.7.8');
+  assert.equal(clientIp(mk()), '9.9.9.9');
+  assert.equal(clientIp(mk({ 'x-forwarded-for': '1.2.3.4' })), '9.9.9.9');
+  assert.equal(clientIp(mk({ 'x-forwarded-for': '1.2.3.4', 'cf-connecting-ip': '2001:db8::1' })), '2001:db8::1');
+  // 格式不合法：跳到下一個來源
+  for (const bad of ['abc', '1.2.3.4, 5.6.7.8', '1'.repeat(100), '<script>', '']) {
+    assert.equal(clientIp(mk({ 'cf-connecting-ip': bad, 'true-client-ip': '5.6.7.8' })), '5.6.7.8', bad);
+    assert.equal(clientIp(mk({ 'cf-connecting-ip': bad })), '9.9.9.9', bad);
+  }
+  assert.equal(clientIp({ headers: {}, socket: {} }), 'unknown');
 });
 
 test('cached 有硬上限：大量不同 key 不會讓 Map 無限成長，且保留最新的', async () => {
@@ -75,7 +83,7 @@ test('伺服器：安全標頭、/api 超過額度回 429 + Retry-After，非 /a
     const codes = [];
     let retry;
     for (let i = 0; i < 400; i++) {
-      const r = await fetch(`${base}/api/overview`, { headers: { 'X-Forwarded-For': '203.0.113.7' } });
+      const r = await fetch(`${base}/api/overview`, { headers: { 'CF-Connecting-IP': '203.0.113.7' } });
       codes.push(r.status);
       if (r.status === 429) { retry = r.headers.get('retry-after'); assert.ok(r.headers.get('content-security-policy')); break; }
     }
@@ -83,8 +91,8 @@ test('伺服器：安全標頭、/api 超過額度回 429 + Retry-After，非 /a
     assert.equal(codes.at(-1), 429, `statuses: ${codes}`);
     assert.ok(Number(retry) >= 1);
     // 別的 IP 不受影響；靜態檔與 /healthz 不限流
-    assert.notEqual((await fetch(`${base}/api/overview`, { headers: { 'X-Forwarded-For': '203.0.113.8' } })).status, 429);
-    assert.equal((await fetch(`${base}/healthz`, { headers: { 'X-Forwarded-For': '203.0.113.7' } })).status, 200);
+    assert.notEqual((await fetch(`${base}/api/overview`, { headers: { 'CF-Connecting-IP': '203.0.113.8' } })).status, 429);
+    assert.equal((await fetch(`${base}/healthz`, { headers: { 'CF-Connecting-IP': '203.0.113.7' } })).status, 200);
   } finally {
     child.kill();
   }
