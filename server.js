@@ -170,6 +170,20 @@ const routes = {
   '/api/index-charts': async (p) => ({ series: p.get('range') && p.get('range') !== '1d' ? await fetchIndexRange(p.get('range')) : await fetchIndexCharts() }),
   '/api/index-candles': async (p) => fetchIndexCandles(p.get('key')),
   '/api/search': async (p) => ({ results: await search(p.get('q')) }),
+  // TEMPORARY: XFF 診斷用，確認後移除（見 PR）
+  '/api/_ipcheck': async (p, req) => {
+    const h = (name) => (req.headers[name] == null ? null : String(req.headers[name]).slice(0, 300));
+    return {
+      clientIp: clientIp(req),
+      remoteAddress: req.socket.remoteAddress ?? null,
+      xForwardedFor: h('x-forwarded-for'),
+      xRealIp: h('x-real-ip'),
+      trueClientIp: h('true-client-ip'),
+      cfConnectingIp: h('cf-connecting-ip'),
+      forwarded: h('forwarded'),
+      xForwardedProto: h('x-forwarded-proto'),
+    };
+  },
 };
 
 // 串流送檔門檻：超過 1 MB 的檔案一律串流（文字小檔仍走 readFile + gzip 快取）
