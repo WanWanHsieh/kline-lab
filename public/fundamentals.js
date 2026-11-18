@@ -3,6 +3,13 @@
 const $ = (s) => document.querySelector(s);
 const fin = Number.isFinite;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// 外部網址只放行 http/https；其他協定（javascript:、data: 等）回傳 null，呼叫端改顯示純文字
+export function safeUrl(u) {
+  try {
+    const p = new URL(String(u ?? '').trim());
+    return p.protocol === 'http:' || p.protocol === 'https:' ? p.href : null;
+  } catch { return null; }
+}
 const tone = (x) => (x > 0 ? 'up' : x < 0 ? 'down' : 'flat');
 const pct = (x, d = 1) => (fin(x) ? (x > 0 ? '+' : '') + (x * 100).toFixed(d) + '%' : '—');
 const ratio = (x) => (fin(x) ? (x * 100).toFixed(1) + '%' : '—');
@@ -162,9 +169,9 @@ function renderConferences(ctx) {
   list.innerHTML = shown.map((c) => {
     const tag = c.upcoming ? '<span class="tag soon">即將召開</span>' : c.earnings ? '<span class="tag earn">財報法說</span>' : '<span class="tag">論壇／說明會</span>';
     const links = [
-      c.slidesZh && `<a href="${esc(c.slidesZh)}" target="_blank" rel="noopener">簡報（中文 PDF）</a>`,
-      c.slidesEn && `<a href="${esc(c.slidesEn)}" target="_blank" rel="noopener">簡報（英文 PDF）</a>`,
-      c.website && `<a href="${esc(c.website)}" target="_blank" rel="noopener">公司投資人網頁</a>`,
+      safeUrl(c.slidesZh) && `<a href="${esc(safeUrl(c.slidesZh))}" target="_blank" rel="noopener noreferrer">簡報（中文 PDF）</a>`,
+      safeUrl(c.slidesEn) && `<a href="${esc(safeUrl(c.slidesEn))}" target="_blank" rel="noopener noreferrer">簡報（英文 PDF）</a>`,
+      safeUrl(c.website) && `<a href="${esc(safeUrl(c.website))}" target="_blank" rel="noopener noreferrer">公司投資人網頁</a>`,
     ].filter(Boolean).join('');
     return `<li><div class="when"><b>${c.date}${c.endDate ? ` – ${c.endDate.slice(5)}` : ''}</b><small>${esc(c.time ?? '')}</small>${tag}</div>`
       + `<div class="what"><p>${esc(c.summary)}</p><span class="place">${esc(c.place)}</span>${links ? `<div class="links">${links}</div>` : ''}</div>`

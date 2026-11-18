@@ -18,6 +18,7 @@ import { fetchDayTrade } from './lib/daytrade.js';
 import { fetchHot, fetchHotToday } from './lib/hot.js';
 import { fetchMarketNews } from './lib/marketnews.js';
 import { fetchRevenueRank } from './lib/revrank.js';
+import { createLimiter, clientIp, apiCost, IP_LIMIT, GLOBAL_LIMIT } from './lib/ratelimit.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -60,6 +61,51 @@ function requireSymbol(params) {
   const s = normalizeSymbol(params.get('symbol'));
   if (!s) throw new HttpError(400, '請提供有效的股票代號，例如 2330 或 AAPL');
   return s;
+}
+
+// ---------- 安全標頭 ----------
+// CSP 依 public/ 實際用到的來源：lightweight-charts（unpkg）、supabase-js 與 onnxruntime-web（jsDelivr，Kronos 在 Web Worker 載入 wasm）、Google Fonts。
+// index.html 沒有 inline script，但有 style="..." 屬性所以 style-src 要 'unsafe-inline'。
+const SUPABASE_ORIGIN = (() => { try { return process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL).origin : ''; } catch { return ''; } })();
+export const CSP = [
+  "default-src 'self'",
+  "script-src 'self' https://unpkg.com https://cdn.jsdelivr.net 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  `connect-src ${["'self'", 'https://*.supabase.co', 'wss://*.supabase.co', SUPABASE_ORIGIN, 'https://cdn.jsdelivr.net'].filter(Boolean).join(' ')}`,
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+function setSecurityHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Content-Security-Policy', CSP);
+}
+
+// ---------- 速率限制（只套在 /api/*） ----------
+// 每 IP 一個 token bucket（參數與各 API 成本見 lib/ratelimit.js）。多檔 API 會放大成很多上游呼叫，所以成本依檔數計。
+// IP 來源：取 x-forwarded-for 第一個值。查證結果：Render 官方文件沒有說明代理如何處理 XFF；
+// 社群與意見回饋串的說法是 Render 只「附加」不清除用戶端自帶的值（若屬實第一個值可被偽造），
+// 但也有 Render 員工說第一個值是真實 IP，兩邊矛盾且都不是官方文件，所以維持取第一個值。
+// 因為 IP 可能被偽造，另有全站總桶子當後盾；它刻意設得很大，只在真正異常時才觸發，避免被拿來擋掉所有人。
+const ipLimiter = createLimiter(IP_LIMIT);
+const globalLimiter = createLimiter(GLOBAL_LIMIT);
+setInterval(() => ipLimiter.sweep(), 60 * 1000).unref();
+
+function rateLimited(req, res, url) {
+  if (!url.pathname.startsWith('/api/')) return false;
+  const cost = apiCost(url.pathname, url.searchParams);
+  const r = ipLimiter.take(clientIp(req), cost.ip);
+  const g = r.ok ? globalLimiter.take('*', cost.global) : r;
+  if (r.ok && g.ok) return false;
+  res.setHeader('Retry-After', String(g.retryAfter));
+  sendJSON(req, res, 429, { error: '請求太頻繁，請稍後再試' });
+  return true;
 }
 
 const routes = {
@@ -148,6 +194,7 @@ async function serveStatic(pathname, req, res) {
 
 async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost'); // 不用請求帶來的 Host，格式怪的 Host 也不會出錯
+  if (rateLimited(req, res, url)) return;
   const route = routes[url.pathname];
   if (!route) {
     if (url.pathname.startsWith('/api/')) return sendJSON(req, res, 404, { error: '沒有這個 API' });
@@ -164,6 +211,7 @@ async function handle(req, res) {
 
 // 任何沒預期到的錯誤只影響這一個請求：記錄下來、回 500，伺服器繼續服務其他人
 const server = http.createServer((req, res) => {
+  setSecurityHeaders(res);
   handle(req, res).catch((e) => {
     console.error(e);
     if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
