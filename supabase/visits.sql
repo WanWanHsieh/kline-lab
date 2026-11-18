@@ -21,17 +21,34 @@ create table if not exists public.site_admins (
 alter table public.site_admins enable row level security;
 revoke all on public.site_admins from anon, authenticated;
 
--- 訪客回報（網頁開著時每 2 分鐘一次）；順便清掉 90 天以前的紀錄
+-- 訪客回報（網頁開著時每 2 分鐘一次）
+-- 防濫用（函式 grant 給 anon）：
+--   * 今天已記錄的人就只更新 last_seen（最常見的路徑，很便宜）
+--   * 新訪客：今天總列數已達 20000 就直接 return，不再新增（advisory lock 讓判斷與寫入不互相搶）
+--   * 清理是確定性的：每次新增新訪客時，順便刪最多 200 筆 90 天前的紀錄（不再靠 random）
+-- 殘留風險：攻擊者仍可用大量隨機 uuid 把當天 20000 列額度占滿，讓真實新訪客當天無法計入統計
+-- （只影響統計，不影響網站使用）；根治需改由伺服器代為記錄並限流。
 create or replace function public.record_visit(p_visitor uuid) returns void
 language plpgsql security definer set search_path = '' as $$
-declare today date := (now() at time zone 'Asia/Taipei')::date;
+declare
+  today     date := (now() at time zone 'Asia/Taipei')::date;
+  daily_cap constant int := 20000;
+  n_today   int;
 begin
   if p_visitor is null then return; end if;
+
+  update public.site_visits set last_seen = now() where day = today and visitor = p_visitor;
+  if found then return; end if;
+
+  perform pg_advisory_xact_lock(hashtext('record_visit:new'));
+  select count(*) into n_today from public.site_visits where day = today;
+  if n_today >= daily_cap then return; end if;
+
   insert into public.site_visits (day, visitor) values (today, p_visitor)
   on conflict (day, visitor) do update set last_seen = now();
-  if random() < 0.01 then
-    delete from public.site_visits where day < today - 90;
-  end if;
+
+  delete from public.site_visits
+  where ctid in (select ctid from public.site_visits where day < today - 90 limit 200);
 end;
 $$;
 revoke execute on function public.record_visit(uuid) from public;

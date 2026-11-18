@@ -1,6 +1,6 @@
 // 近期新聞：利多／利空判讀，以及「合作／訂單」分頁（資料來自 /api/profile）
 
-import { asOfText } from './fundamentals.js';
+import { asOfText, safeUrl } from './fundamentals.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -50,8 +50,14 @@ function reactionHtml(r) {
   return `<span class="n-react">股價反應（${esc(r.day.slice(5).replace('-', '/'))}）：${p('當天', r.d0)}、${p('隔天', r.d1)}</span>`;
 }
 
+// 網址不合格（非 http/https）時只顯示標題文字，不輸出 <a>
+function linkOrText(link, title) {
+  const u = safeUrl(link);
+  return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a>` : `<span>${esc(title)}</span>`;
+}
+
 function newsItem(x, tagged, react, kw) {
-  const body = `<div class="nb"><a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.title)}</a>`
+  const body = `<div class="nb">${linkOrText(x.link, x.title)}`
     + `<span class="nm">${x.dated === 'indexed' ? `<span class="n-idx" title="這是 Google News 收錄這則新聞的時間，可能比原文發布時間晚（舊文章重新被收錄時會差很多），請點開確認原文日期">${fmtDate(x.date)} 收錄</span>` : fmtDate(x.date)}・${esc(x.source)}</span>${reactionHtml(react)}${tagged ? `<span class="nr">${esc(x.reason)}</span>` : ''}</div>`;
   if (!tagged) return `<li class="plain">${body}</li>`;
   const [lab, cls] = (kw ? KW_LABEL : LABEL)[x.sentiment];
@@ -71,7 +77,7 @@ export function reactionStats(items, reacts) {
 }
 
 function dealItem(d) {
-  const title = d.link ? `<a href="${esc(d.link)}" target="_blank" rel="noopener">${esc(d.title)}</a>` : `<span>${esc(d.title)}</span>`;
+  const title = linkOrText(d.link, d.title);
   return `<li><span class="stag">${d.kind}</span><div class="nb">${title}<span class="nm">${d.date}・${esc(d.source)}</span></div></li>`;
 }
 

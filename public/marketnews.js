@@ -2,6 +2,7 @@
 // 每 15 分鐘更新一次（伺服器也快取 15 分鐘）。
 
 import { newsReaction } from './news.js';
+import { safeUrl } from './fundamentals.js';
 
 const $ = (s) => document.querySelector(s);
 const PILL = { bullish: ['偏正面', 'up'], bearish: ['偏負面', 'down'], neutral: ['中性', 'flat'] };
@@ -40,7 +41,11 @@ function render() {
   const list = more ? data.items : data.items.slice(0, SHOW);
   box.innerHTML = head(`近 48 小時可能影響大盤的消息・${(data.sources ?? ['鉅亨網']).join('、')}`)
     + (open ? `<ul class="mnews-list">${list.map((n) => `<li>${PILL[n.sentiment] ? `<span class="pill ${PILL[n.sentiment][1]}" title="${esc(n.reason)}">${PILL[n.sentiment][0]}</span>` : ''}<span class="mnews-t num">${esc(when(n.date))}</span>`
-      + `<a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}${n.source && n.source !== '鉅亨網' ? ` <small class="mnews-src">${esc(n.source)}</small>` : ''}</a>`
+      + (() => {
+        const u = safeUrl(n.link);
+        const inner = `${esc(n.title)}${n.source && n.source !== '鉅亨網' ? ` <small class="mnews-src">${esc(n.source)}</small>` : ''}`;
+        return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<span>${inner}</span>`;
+      })()
       + `<span class="mnews-tags">${n.topics.map((t) => `<span class="mnews-tag">${esc(t)}</span>`).join('')}</span>${reactTxt(n.date)}</li>`).join('')}</ul>`
       + `<footer class="mnews-f">${data.items.length > SHOW ? `<button type="button" class="btn sm" id="mNewsMore">${more ? '只看最新 4 則' : `顯示全部 ${data.items.length} 則`}</button>` : ''}`
       + '<small>依標題關鍵字挑選（利率、通膨、關稅、AI 科技股、大盤急漲急跌、匯率、地緣政治、外資動向）。偏正面／偏負面也是用標題關鍵字自動判斷（例如「降息、反彈」算正面，「升息、拋售」算負面），會有誤判，請以原文為準。「加權指數反應」是新聞出來後大盤實際的漲跌（13:30 收盤後的新聞算下一個交易日），是事後的事實；不是股價預測，也不是買賣建議。</small></footer>' : '');

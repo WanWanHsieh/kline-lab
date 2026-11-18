@@ -1,6 +1,8 @@
 // 市場熱點：熱門類股與熱門議題的近 5／20 日漲跌排行，展開可看組內漲幅較大的股票與相關新聞。
 // 按下「市場熱點」才載入，資料每 30 分鐘更新一次（伺服器快取）。
 
+import { safeUrl } from './fundamentals.js';
+
 const $ = (s) => document.querySelector(s);
 const fin = Number.isFinite;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -28,7 +30,7 @@ function item(g, max) {
       top.map((m) => `<tr><td><a href="#${esc(m.code)}">${esc(m.name)}</a> <small>${esc(m.code)}</small></td>${hasToday ? `<td class="${tone(m.r1)}">${pct2(m.r1)}</td>` : ''}<td class="${tone(m.r5)}">${pct(m.r5)}</td><td class="${tone(m.r20)}">${pct(m.r20)}</td><td>${(hasToday && fin(m.now) ? m.now : m.close).toLocaleString('en-US', { maximumFractionDigits: 2 })}</td></tr>`).join('')
     }</tbody></table>` : '<p class="hot-none">沒有成交量足夠的成分股</p>';
   const news = g.news?.length
-    ? `<ul class="hot-news">${g.news.map((n) => `<li><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a> <small>${md(n.date.slice(0, 10))}</small></li>`).join('')}</ul>` : '';
+    ? `<ul class="hot-news">${g.news.map((n) => `<li>${safeUrl(n.link) ? `<a href="${esc(safeUrl(n.link))}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a>` : `<span>${esc(n.title)}</span>`} <small>${md(n.date.slice(0, 10))}</small></li>`).join('')}</ul>` : '';
   return `<li><details><summary><span class="hot-n">${esc(g.name)}</span><span class="hot-bar ${tone(v)}"><i style="width:${w.toFixed(0)}%"></i></span><b class="num ${tone(v)}">${key === 'r1' ? pct2(v) : pct(v)}</b></summary>${members}${news}</details></li>`;
 }
 
