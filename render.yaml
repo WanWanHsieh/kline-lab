@@ -9,7 +9,7 @@ services:
     healthCheckPath: /healthz
     envVars:
       - key: NODE_VERSION
-        value: "20"
+        value: "22"
       # 選填：設定後新聞改由 Claude 判讀利多／利空，未設定則用關鍵字規則
       - key: ANTHROPIC_API_KEY
         sync: false

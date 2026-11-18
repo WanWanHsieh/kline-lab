@@ -1,7 +1,7 @@
 # K線研究室
 
 [![Tests](https://github.com/WanWanHsieh/kline-lab/actions/workflows/test.yml/badge.svg)](https://github.com/WanWanHsieh/kline-lab/actions/workflows/test.yml)
-![Node.js 20](https://img.shields.io/badge/Node.js-20-339933?logo=node.js&logoColor=white)
+![Node.js 22](https://img.shields.io/badge/Node.js-22-339933?logo=node.js&logoColor=white)
 [![Live](https://img.shields.io/badge/網站-kline--lab.onrender.com-2563eb)](https://kline-lab.onrender.com)
 
 **免費的台股／美股研究網站：即時報價、K 線與技術指標、籌碼、財報、新聞，集中在同一頁。**
@@ -75,7 +75,7 @@ flowchart LR
 
 ## 本機執行
 
-需要 Node.js 18 以上。
+需要 Node.js 22 以上。
 
 ```bash
 npm install
