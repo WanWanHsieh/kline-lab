@@ -2,6 +2,8 @@ import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createReadStream } from 'node:fs';
+import { pipeline } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import {
   HttpError, normalizeSymbol, fetchQuotes, fetchHistory, fetchIntraday, fetchBars, fetchIndices, fetchIndexCharts, fetchIndexRange, fetchIndexCandles, search,
@@ -32,6 +34,14 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.wasm': 'application/wasm',
+  '.onnx': 'application/octet-stream',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
@@ -154,6 +164,31 @@ const routes = {
   '/api/search': async (p) => ({ results: await search(p.get('q')) }),
 };
 
+// 串流送檔門檻：超過 1 MB 的檔案一律串流（文字小檔仍走 readFile + gzip 快取）
+const STREAM_THRESHOLD = 1024 * 1024;
+
+// 先等檔案成功開啟才送標頭，開檔失敗（被刪、權限）還能回 404；
+// pipeline 會在 client 斷線或讀檔中途出錯時銷毀兩端，fd 一定關閉，錯誤不會變成未處理例外。
+function streamFile(req, res, file, size, headers) {
+  return new Promise((resolve, reject) => {
+    const rs = createReadStream(file);
+    rs.once('error', reject); // 開檔階段的錯誤交給 serveStatic 回 404
+    rs.once('open', () => {
+      rs.removeListener('error', reject);
+      res.writeHead(200, headers);
+      if (req.method === 'HEAD') {
+        rs.destroy();
+        res.end();
+        return resolve();
+      }
+      pipeline(rs, res, (err) => {
+        if (err && err.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error('static stream error', file, err.message);
+        resolve();
+      });
+    });
+  });
+}
+
 // 靜態檔：每次都要求瀏覽器先問伺服器有沒有新版（no-cache + ETag）。
 // 沒改的檔案回 304，不必重新下載；部署新版後手機也不會沿用舊的 CSS／JS。
 async function serveStatic(pathname, req, res) {
@@ -172,15 +207,22 @@ async function serveStatic(pathname, req, res) {
   }
   try {
     const info = await stat(file);
+    if (!info.isFile()) throw new Error('not a file'); // 目錄一律 404（含 304 判斷之前）
     const etag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
     const headers = { 'Cache-Control': 'no-cache', ETag: etag, Vary: 'Accept-Encoding' };
     if (req.headers['if-none-match'] === etag) {
       res.writeHead(304, headers).end();
       return;
     }
+    const type = MIME[path.extname(file)] || 'application/octet-stream';
+    // 非文字檔（.onnx、圖片、字型…）或超過門檻的檔案：串流送出，不整檔讀進記憶體、不 gzip
+    if (!COMPRESSIBLE.test(type) || info.size > STREAM_THRESHOLD) {
+      await streamFile(req, res, file, info.size, { ...headers, 'Content-Type': type, 'Content-Length': info.size });
+      return;
+    }
     const body = await readFile(file);
     const key = `${file}|${etag}`;
-    send(req, res, 200, { ...headers, 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' }, body, () => {
+    send(req, res, 200, { ...headers, 'Content-Type': type }, body, () => {
       if (!gzStatic.has(key)) {
         if (gzStatic.size > 200) gzStatic.clear();
         gzStatic.set(key, gzipSync(body, { level: 9 }));
