@@ -18,6 +18,10 @@ services:
         sync: false
       - key: SUPABASE_ANON_KEY
         sync: false
+      # 選填、祕密：Supabase service_role key，只給後端用（月營收「最新公布」追蹤、訪客統計）。
+      # 在 Render 後台填值，絕不放前端、不寫進版控；沒設定時這兩個功能停用
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
       # 選填：FinMind 會員 token，可提高每小時請求上限
       - key: FINMIND_TOKEN
         sync: false

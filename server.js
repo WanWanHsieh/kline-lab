@@ -20,6 +20,7 @@ import { fetchDayTrade } from './lib/daytrade.js';
 import { fetchHot, fetchHotToday } from './lib/hot.js';
 import { fetchMarketNews } from './lib/marketnews.js';
 import { fetchRevenueRank } from './lib/revrank.js';
+import { recordVisit, isUuid } from './lib/visit.js';
 import { createLimiter, clientIp, apiCost, IP_LIMIT, GLOBAL_LIMIT } from './lib/ratelimit.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -125,6 +126,13 @@ const routes = {
     supabaseUrl: process.env.SUPABASE_URL || null,
     supabaseAnonKey: process.env.SUPABASE_ANON_KEY || null,
   }),
+  // 訪客回報：由伺服器用 service key 代為記錄；統計失敗不影響頁面，所以只要 v 合法就回 ok
+  '/api/visit': async (p, req) => {
+    const v = p.get('v');
+    if (!isUuid(v)) throw new HttpError(400, '參數 v 必須是 UUID');
+    void recordVisit(clientIp(req), v).catch(() => {}); // 不等 Supabase，變慢時不佔住連線
+    return { ok: true };
+  },
   '/api/quote': async (p) => {
     const symbols = [...new Set((p.get('symbols') || '').split(',').map(normalizeSymbol).filter(Boolean))].slice(0, 40);
     if (!symbols.length) throw new HttpError(400, '請提供 symbols 參數，例如 ?symbols=2330,AAPL');
@@ -251,7 +259,7 @@ async function handle(req, res) {
     return serveStatic(url.pathname, req, res);
   }
   try {
-    sendJSON(req, res, 200, await route(url.searchParams));
+    sendJSON(req, res, 200, await route(url.searchParams, req));
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;
     if (status === 500) console.error(e);
