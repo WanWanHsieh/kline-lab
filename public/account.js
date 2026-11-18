@@ -64,6 +64,7 @@ async function afterSignIn(localWatch) {
 
 export async function initAccount({ getLocalWatch, onWatchChange }) {
   onChange = onWatchChange;
+  startHeartbeat(); // 不依賴 Supabase，未設定登入時也要統計
   let cfg;
   try {
     cfg = await (await fetch('/api/config')).json();
@@ -74,7 +75,6 @@ export async function initAccount({ getLocalWatch, onWatchChange }) {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
   });
 
-  startHeartbeat();
   const dialog = $('#authDialog');
   $('#authBtn').addEventListener('click', () => {
     setStatus('');
@@ -177,8 +177,8 @@ function visitorId() {
 }
 function startHeartbeat() {
   const vid = visitorId();
-  if (!client || !vid) return;
-  const ping = () => { if (!document.hidden) client.rpc('record_visit', { p_visitor: vid }).then(() => {}, () => {}); };
+  if (!vid) return;
+  const ping = () => { if (!document.hidden) fetch('/api/visit?v=' + encodeURIComponent(vid), { cache: 'no-store' }).catch(() => {}); };
   ping();
   setInterval(ping, 2 * 60 * 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ping(); });

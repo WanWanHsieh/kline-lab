@@ -87,6 +87,7 @@ npm test       # 執行全部測試
 | 環境變數 | 用途 | 必要 |
 | --- | --- | --- |
 | `SUPABASE_URL`、`SUPABASE_ANON_KEY` | 登入與雲端自選股；沒設定時不顯示登入按鈕 | 否 |
+| `SUPABASE_SERVICE_KEY` | Supabase 的 service_role key，只給後端用（月營收「最新公布」追蹤、訪客統計）；沒設定時這兩項停用。**祕密**，只放 Render 環境變數，絕不放前端或版控 | 否 |
 | `FINMIND_TOKEN` | FinMind 免費帳號 token，提高月營收／季報的請求上限 | 否 |
 | `ANTHROPIC_API_KEY` | 用 Claude 判讀新聞；沒設定時用關鍵字規則（目前網站用這個） | 否 |
 
@@ -149,6 +150,9 @@ test/                  node:test 測試
    - 「已授權的重新導向 URI」填 `https://<你的專案代號>.supabase.co/auth/v1/callback`。
    - 把用戶端 ID 和密鑰貼到 Supabase 的 Authentication → Providers → Google，並開啟。
 6. **Project Settings → API** 複製 Project URL 和 anon public key，到 Render 的 Environment 設定 `SUPABASE_URL`、`SUPABASE_ANON_KEY`。本機測試時用環境變數啟動：`SUPABASE_URL=... SUPABASE_ANON_KEY=... npm start`。
+
+7. **service_role key（後端專用）**：同一頁 Project Settings → API 複製 `service_role` key（不是 anon key），只貼到 Render 的 Environment 變數 `SUPABASE_SERVICE_KEY`（`sync: false`，在後台填值）。它能繞過 RLS，**絕不可放前端、commit 或貼在任何公開處**；伺服器也不會把它放進任何 API 回應。
+8. **訪客統計與月營收追蹤**（選用）：在 SQL Editor 執行 `supabase/visits.sql`、`supabase/revenue_seen.sql`。兩個函式只開放 service_role 執行。**已經用舊版建過的正式庫**：先部署新版程式並設好 `SUPABASE_SERVICE_KEY`，再單獨執行 `supabase/2026-11-lock-to-service-role.sql` 收緊權限（檔頭有回滾 SQL）。執行前先確認 key 有效：Render Logs 沒有「record_visit 失敗」「mark_revenue_seen 失敗」「SUPABASE_SERVICE_KEY 未設定」的訊息，且在 SQL Editor 執行 `select day, visitor, last_seen from public.site_visits order by last_seen desc limit 5;` 看得到剛剛的新紀錄。
 
 anon key 是設計給瀏覽器公開使用的，資料安全靠資料表的 RLS 權限。用 Email 登入時，請在寄出連結的同一台裝置、同一個瀏覽器打開信中的連結。
 
