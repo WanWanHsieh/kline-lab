@@ -100,10 +100,9 @@ function setSecurityHeaders(res) {
 
 // ---------- 速率限制（只套在 /api/*） ----------
 // 每 IP 一個 token bucket（參數與各 API 成本見 lib/ratelimit.js）。多檔 API 會放大成很多上游呼叫，所以成本依檔數計。
-// IP 來源：取 x-forwarded-for 第一個值。查證結果：Render 官方文件沒有說明代理如何處理 XFF；
-// 社群與意見回饋串的說法是 Render 只「附加」不清除用戶端自帶的值（若屬實第一個值可被偽造），
-// 但也有 Render 員工說第一個值是真實 IP，兩邊矛盾且都不是官方文件，所以維持取第一個值。
-// 因為 IP 可能被偽造，另有全站總桶子當後盾；它刻意設得很大，只在真正異常時才觸發，避免被拿來擋掉所有人。
+// IP 來源：cf-connecting-ip -> true-client-ip -> 連線位址（見 lib/ratelimit.js clientIp）。實測 Render 前面是 Cloudflare，
+// 這兩個標頭無法被用戶端偽造；x-forwarded-for 是附加式、第一個值可偽造，所以完全不讀。本機開發沒有這些標頭，退回連線位址。
+// 另有全站總桶子當後盾（應付大量真實 IP 的分散式流量）；它刻意設得很大，只在真正異常時才觸發，避免被拿來擋掉所有人。
 const ipLimiter = createLimiter(IP_LIMIT);
 const globalLimiter = createLimiter(GLOBAL_LIMIT);
 setInterval(() => ipLimiter.sweep(), 60 * 1000).unref();
@@ -170,20 +169,6 @@ const routes = {
   '/api/index-charts': async (p) => ({ series: p.get('range') && p.get('range') !== '1d' ? await fetchIndexRange(p.get('range')) : await fetchIndexCharts() }),
   '/api/index-candles': async (p) => fetchIndexCandles(p.get('key')),
   '/api/search': async (p) => ({ results: await search(p.get('q')) }),
-  // TEMPORARY: XFF 診斷用，確認後移除（見 PR）
-  '/api/_ipcheck': async (p, req) => {
-    const h = (name) => (req.headers[name] == null ? null : String(req.headers[name]).slice(0, 300));
-    return {
-      clientIp: clientIp(req),
-      remoteAddress: req.socket.remoteAddress ?? null,
-      xForwardedFor: h('x-forwarded-for'),
-      xRealIp: h('x-real-ip'),
-      trueClientIp: h('true-client-ip'),
-      cfConnectingIp: h('cf-connecting-ip'),
-      forwarded: h('forwarded'),
-      xForwardedProto: h('x-forwarded-proto'),
-    };
-  },
 };
 
 // 串流送檔門檻：超過 1 MB 的檔案一律串流（文字小檔仍走 readFile + gzip 快取）

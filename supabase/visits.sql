@@ -27,7 +27,7 @@ revoke all on public.site_admins from anon, authenticated;
 --   * 今天已記錄的人就只更新 last_seen（最常見的路徑，很便宜）
 --   * 新訪客：今天總列數已達 20000 就直接 return，不再新增（advisory lock 讓判斷與寫入不互相搶）
 --   * 清理是確定性的：每次新增新訪客時，順便刪最多 200 筆 90 天前的紀錄（不再靠 random）
--- 殘留風險：anon 已不能直接呼叫；但 /api/visit 是公開端點，攻擊者仍可換 IP（或偽造 X-Forwarded-For）
+-- 殘留風險：anon 已不能直接呼叫；但 /api/visit 是公開端點，攻擊者需要大量真實 IP（伺服器只信 Cloudflare 的 cf-connecting-ip／true-client-ip，不讀可偽造的 X-Forwarded-For）
 -- 用大量隨機 uuid 把當天 20000 列額度占滿，讓真實新訪客當天無法計入統計（只影響統計，不影響網站使用）。
 -- 伺服器端有每 IP 限流與「同 IP 同 uuid 60 秒」去重，只能降低、無法杜絕。
 -- 注意：舊版把這個函式 grant 給 anon；已部署的正式庫要先部署新版程式（前端改打 /api/visit）並設定

@@ -64,7 +64,7 @@ after(async () => { await srv?.stop(); await new Promise((ok) => fake.close(ok))
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 async function waitFor(cond, ms = 3000) { const end = Date.now() + ms; while (!cond()) { if (Date.now() > end) throw new Error('waitFor 逾時'); await sleep(20); } }
 const uuid = (n) => `123e4567-e89b-42d3-a456-${String(n).padStart(12, '0')}`;
-const visit = (s, v, ip) => s.get(`/api/visit?v=${v}`, ip ? { headers: { 'X-Forwarded-For': ip } } : {});
+const visit = (s, v, ip) => s.get(`/api/visit?v=${v}`, ip ? { headers: { 'CF-Connecting-IP': ip } } : {});
 
 test('/api/visit：合法 uuid 轉送 rpc/record_visit，帶 service key，no-store', async () => {
   received = [];

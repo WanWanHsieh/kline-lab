@@ -41,15 +41,15 @@ export async function startServer(extraEnv = {}) {
   });
   const base = `http://127.0.0.1:${port}`;
   let n = 0;
-  // 每個請求用不同的 X-Forwarded-For，避免測試之間互相吃掉限流額度
+  // 每個請求用不同的 CF-Connecting-IP，避免測試之間互相吃掉限流額度
   const ipFor = () => `198.51.100.${(n++ % 250) + 1}`;
   return {
     base, child, port,
     stderr: () => err,
-    get: (p, opts = {}) => fetch(base + p, { ...opts, headers: { 'X-Forwarded-For': ipFor(), ...opts.headers } }),
+    get: (p, opts = {}) => fetch(base + p, { ...opts, headers: { 'CF-Connecting-IP': ipFor(), ...opts.headers } }),
     // 原始請求：不讓 fetch 正規化路徑
     raw: (method, p, headers = {}) => new Promise((ok, fail) => {
-      const req = http.request({ host: '127.0.0.1', port, method, path: p, headers: { 'X-Forwarded-For': ipFor(), ...headers } }, (res) => {
+      const req = http.request({ host: '127.0.0.1', port, method, path: p, headers: { 'CF-Connecting-IP': ipFor(), ...headers } }, (res) => {
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
         res.on('end', () => ok({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
