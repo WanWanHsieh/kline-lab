@@ -69,24 +69,87 @@ test('parseTaifexRows 也能讀期交所的 CSV 格式', async () => {
   assert.equal(parseTaifexRows('[{"a":1}]')[0].a, 1);
 });
 
-test('parseInstTotals 大盤三大法人買賣超（億元，新的在前）', async () => {
-  const { parseInstTotals } = await import('../lib/market.js');
-  const rows = [
-    { date: '2026-10-20', name: 'Foreign_Investor', buy: 248675549542, sell: 328215241938 },
-    { date: '2026-10-20', name: 'Foreign_Dealer_Self', buy: 0, sell: 0 },
-    { date: '2026-10-20', name: 'Investment_Trust', buy: 34044387977, sell: 15285879547 },
-    { date: '2026-10-20', name: 'Dealer_self', buy: 6542914327, sell: 13397949503 },
-    { date: '2026-10-20', name: 'Dealer_Hedging', buy: 27529320011, sell: 56253589067 },
-    { date: '2026-10-20', name: 'total', buy: 316792171857, sell: 413152660055 },
-    { date: '2026-10-21', name: 'total', buy: 405547246210, sell: 404978896273 },
-  ];
-  const d = parseInstTotals(rows);
-  assert.equal(d.length, 2);
-  assert.equal(d[0].date, '2026-10-21');
-  assert.equal(d[1].foreign.toFixed(1), '-795.4');
-  assert.equal(d[1].trust.toFixed(1), '187.6');
-  assert.equal(d[1].dealer.toFixed(1), '-355.8');
-  assert.equal(d[1].total.toFixed(1), '-963.6');
+// 證交所 BFI82U 單日回應（2026-12-11 實際格式）
+const twseInstSample = (date = '20261211', foreignDealer = '0') => ({
+  stat: 'OK', date,
+  fields: ['單位名稱', '買進金額', '賣出金額', '買賣差額'],
+  data: [
+    ['自營商(自行買賣)', '4,003,674,885', '11,581,330,022', '-7,577,655,137'],
+    ['自營商(避險)', '1,394,046,688', '4,666,245,617', '-3,272,198,929'],
+    ['投信', '15,697,272,568', '25,413,149,634', '-9,715,877,066'],
+    ['外資及陸資(不含外資自營商)', '190,653,700,081', '240,841,619,285', '-50,187,919,204'],
+    ['外資自營商', '0', '0', foreignDealer],
+    ['合計', '211,748,694,222', '282,502,344,558', '-70,753,650,336'],
+  ],
+});
+
+test('parseTwseInstDay 大盤三大法人（證交所定義，億元）', async () => {
+  const { parseTwseInstDay } = await import('../lib/market.js');
+  const d = parseTwseInstDay(twseInstSample());
+  assert.equal(d.date, '2026-12-11');
+  assert.equal(d.foreign.toFixed(1), '-501.9');
+  assert.equal(d.trust.toFixed(1), '-97.2');
+  assert.equal(d.dealer.toFixed(1), '-108.5'); // 自行買賣 + 避險
+  assert.equal(d.total.toFixed(1), '-707.5'); // 用證交所合計列
+  // 外資自營商已計入自營商：不加進外資，也不重複計算
+  assert.equal(parseTwseInstDay(twseInstSample('20261211', '1,000,000,000')).foreign.toFixed(1), '-501.9');
+  // 非交易日（證交所固定訊息）：回 null，可以當假日快取
+  assert.equal(parseTwseInstDay({ stat: '很抱歉，沒有符合條件的資料!', date: '', data: [[]] }), null);
+  // 其他異常一律丟錯，不可當成假日（否則會被快取 24 小時、表格漏一天）
+  assert.throws(() => parseTwseInstDay({ stat: '查詢過於頻繁，請稍後再試' }), /證交所回應異常/);
+  assert.throws(() => parseTwseInstDay(null), /證交所回應異常/);
+  assert.throws(() => parseTwseInstDay({ stat: 'OK', date: '20261211', data: [] }), /格式不符/);
+  // 回應日期跟查詢的日期不同：丟錯，避免日期錯位或重複
+  assert.throws(() => parseTwseInstDay(twseInstSample('20261210'), '20261211'), /格式不符/);
+  assert.equal(parseTwseInstDay(twseInstSample('20261211'), '20261211').date, '2026-12-11');
+});
+
+test('collectInstDays 中途失敗只回傳已連續拿到的天數；第一天就失敗丟出原本的錯誤', async () => {
+  const { collectInstDays } = await import('../lib/market.js');
+  const day = (n) => ({ date: `2026-12-${String(20 - n).padStart(2, '0')}`, foreign: 0, trust: 0, dealer: 0, total: n });
+  const boom = Object.assign(new Error('證交所暫時限制'), { status: 503 });
+  // 第 0、1 天有資料、第 2 天是假日、第 3 天失敗 → 只回前兩天，不跳過失敗那天繼續往前
+  const asked = [];
+  const got = await collectInstDays(async (i) => { asked.push(i); if (i === 2) return null; if (i === 3) throw boom; return day(i); }, 10, 25);
+  assert.deepEqual(got.map((d) => d.total), [0, 1]);
+  assert.deepEqual(asked, [0, 1, 2, 3]);
+  // 第一天就失敗 → 丟出原本的錯誤（保留 503 等狀態碼）
+  await assert.rejects(collectInstDays(async () => { throw boom; }), (e) => e === boom);
+  // 回看範圍內全是假日 → 丟 502
+  await assert.rejects(collectInstDays(async () => null, 10, 5), /暫時抓不到/);
+  // 湊滿就停
+  const many = [];
+  await collectInstDays(async (i) => { many.push(i); return day(i); }, 3, 25);
+  assert.equal(many.length, 3);
+});
+
+test('fetchInstTotals 從今天往回逐日查證交所，湊滿 10 個交易日、略過假日、依序查詢', async () => {
+  const { fetchInstTotals, INST_DAYS } = await import('../lib/market.js');
+  const realFetch = globalThis.fetch;
+  const asked = [];
+  let inFlight = 0, maxInFlight = 0;
+  globalThis.fetch = async (url) => {
+    const ymd = new URL(url).searchParams.get('dayDate');
+    asked.push(ymd);
+    inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((r) => setTimeout(r, 1));
+    inFlight--;
+    const dow = new Date(`${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6)}T00:00:00Z`).getUTCDay();
+    const body = dow === 0 || dow === 6 ? { stat: "很抱歉，沒有符合條件的資料!", date: "", data: [[]] } : twseInstSample(ymd);
+    return new Response(JSON.stringify(body), { status: 200 });
+  };
+  try {
+    const r = await fetchInstTotals();
+    assert.equal(r.days.length, INST_DAYS);
+    assert.ok(r.days.every((d, i) => i === 0 || d.date < r.days[i - 1].date), '新的在前');
+    assert.ok(r.days.every((d) => { const w = new Date(`${d.date}T00:00:00Z`).getUTCDay(); return w !== 0 && w !== 6; }), '不含週末');
+    assert.ok(asked.every((u) => /^\d{8}$/.test(u)));
+    assert.equal(maxInFlight, 1, '依序查，不同時連發');
+    assert.ok(asked.length <= 16, `10 個交易日不該查超過兩週多（實際 ${asked.length}）`);
+    assert.match(r.source, /證交所/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test('parseTurnover／parseLiveTurnover 大盤成交金額（億元，新的在前）', async () => {
