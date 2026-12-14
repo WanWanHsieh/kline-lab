@@ -194,9 +194,12 @@ function renderMargin(ctx) {
   const L = rows.at(-1), P = rows.at(-21) ?? rows[0];
   $('#marginAsOf').textContent = asOfText(res, L.date);
   const close = (d) => ctx.bars?.find((b) => b.time === d)?.close;
-  const mChg = P.margin ? L.margin / P.margin - 1 : null;
-  const pxChg = close(L.date) && close(P.date) ? close(L.date) / close(P.date) - 1 : null;
-  let h = `融資餘額 <b>${fv(L.margin)} 張</b>（${L.date}，單日 ${signed(L.marginChange)} 張），近 20 個交易日 ${tpct(mChg)}`;
+  // 資料不足 21 天（例如伺服器剛啟動、還在補資料）時不算近 20 日變化，避免顯示誤導的 0%
+  const has20 = rows.length >= 21;
+  const mChg = has20 && P.margin ? L.margin / P.margin - 1 : null;
+  const pxChg = has20 && close(L.date) && close(P.date) ? close(L.date) / close(P.date) - 1 : null;
+  let h = `融資餘額 <b>${fv(L.margin)} 張</b>（${L.date}，單日 ${signed(L.marginChange)} 張）`;
+  if (fin(mChg)) h += `，近 20 個交易日 ${tpct(mChg)}`;
   if (fin(pxChg)) h += `，同期股價 ${tpct(pxChg)}`;
   h += `；融券餘額 ${fv(L.short)} 張（單日 ${signed(L.shortChange)} 張）`;
   if (L.margin > 0 && fin(L.short)) h += `，券資比 ${(L.short / L.margin * 100).toFixed(2)}%`;
@@ -206,6 +209,7 @@ function renderMargin(ctx) {
       : mChg < 0 && pxChg > 0 ? ' 融資減少但股價上漲：漲勢不是靠融資推動。'
         : mChg > 0 ? ' 融資與股價同步增加。' : ' 融資與股價同步減少。';
   }
+  if (res.partial) h += ` <small class="muted">（歷史資料補齊中，目前只有近 ${rows.length} 個交易日${has20 ? '' : '，近 20 日變化補齊後顯示'}）</small>`;
   sum.innerHTML = h;
 }
 
