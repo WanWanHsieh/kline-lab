@@ -105,7 +105,7 @@ export function buildPoints(ctx) {
     }
   }
   const mg = (ctx.chips?.margin?.data ?? []).filter((r) => fin(r.margin));
-  if (mg.length >= 21) {
+  if (mg.length >= 21 && mg.at(-21).margin > 0) {
     const L = mg.at(-1), P = mg.at(-21);
     const mChg = L.margin / P.margin - 1;
     const close = (d) => bars.find((b) => b.time === d)?.close;
