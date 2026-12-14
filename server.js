@@ -304,6 +304,18 @@ process.on('uncaughtException', (e) => {
   shutdown('uncaughtException', 1);
 });
 
+// 啟動時記錄 FinMind token 是否讀得到（只記有無、長度與名稱相近的變數名，絕不印出值），方便在 Render Logs 排查
+function logFinmindTokenStatus() {
+  const raw = process.env.FINMIND_TOKEN;
+  const trimmed = (raw ?? '').trim();
+  const similar = Object.keys(process.env).filter((k) => /fin[\s_-]*mind/i.test(k) && k !== 'FINMIND_TOKEN');
+  const status = trimmed
+    ? `已設定（長度 ${trimmed.length}${raw.length !== trimmed.length ? `，前後有 ${raw.length - trimmed.length} 個空白字元` : ''}）`
+    : raw === undefined ? '未設定' : raw.length ? `有變數但只有 ${raw.length} 個空白字元` : '有變數但值是空的';
+  console.log(`FinMind token：${status}${similar.length ? `；名稱相近的變數：${similar.join(', ')}` : ''}`);
+}
+
 server.listen(PORT, () => {
   console.log(`K線研究室 running at http://localhost:${PORT}`);
+  logFinmindTokenStatus();
 });
