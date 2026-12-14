@@ -144,6 +144,7 @@ function renderInstitutional(ctx) {
     .map(([k, name]) => { const s = streak(list, k); return Math.abs(s) >= 3 ? `${name}已連續 ${Math.abs(s)} 個交易日${s > 0 ? '買超' : '賣超'}` : null; })
     .filter(Boolean);
   if (notes.length) h += ` ${notes.join('；')}。`;
+  if (res.partial) h += ` <small class="muted">（歷史資料補齊中，目前只有近 ${list.length} 個交易日，近 20／60 日加總可能不完整）</small>`;
   sum.innerHTML = h;
 
   table.innerHTML = `<thead><tr><th>法人（張）</th><th>${L.date.slice(5)}</th><th>近 5 日</th><th>近 20 日</th><th>近 60 日</th><th>連續</th></tr></thead><tbody>${
