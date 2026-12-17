@@ -61,6 +61,9 @@ for sym, v in items.items():
         v['mid1'], v['upShare1'] = old['mid1'], old['upShare1']
     else:
         v['mid1'] = v['mid'][0]
+    # 新聞傾向（kronos/news.mjs 寫入）也沿用第一次的快照
+    if 'news' in old:
+        keep[(sym, v['asOf'])]['news'] = v['news'] = old['news']
 # 補上隔日實際收盤：用這次抓到的日 K，找預測起點的下一根（實際的下一個交易日，國定假日自然跳過）
 bars_of = {it['symbol']: it['bars'] for it in inp['items']}
 for h in keep.values():

@@ -90,3 +90,32 @@ test('listFresh 名單過期（起點是前天）時不拿今天的價格對答�
   // 還沒開盤：無從判斷，不算過期
   assert.equal(listFresh(picks, { A: { date: '2026-12-12', price: 100, open: null, volume: null } }), true);
 });
+
+test('newsTone 與 pending：新聞快照判斷與只拍還沒拍過的', async () => {
+  const { newsTone, pending } = await import('../kronos/news.mjs');
+  assert.deepEqual(newsTone({ method: 'claude', counts: { bullish: 3, bearish: 1, neutral: 2 } }), { tone: 'up', b: 3, s: 1, n: 2, by: 'claude' });
+  assert.equal(newsTone({ method: 'keywords', counts: { bullish: 0, bearish: 2, neutral: 0 } }).tone, 'down');
+  assert.equal(newsTone({ counts: { bullish: 1, bearish: 1, neutral: 0 } }).tone, 'flat');
+  assert.equal(newsTone({ counts: { bullish: 0, bearish: 0, neutral: 0 } }), null); // 沒新聞不拍，下次再補
+  assert.equal(newsTone({ error: 'x' }), null);
+  const latest = { items: { '^TWII': { asOf: '2026-12-17' }, 2330: { asOf: '2026-12-17' }, 2317: { asOf: '2026-12-17' }, 1101: { asOf: '2026-12-16' } } };
+  const hist = [{ symbol: '2330', asOf: '2026-12-17', news: { tone: 'up' } }, { symbol: '2317', asOf: '2026-12-16', news: { tone: 'up' } }];
+  assert.deepEqual(pending(latest, hist), { asOf: '2026-12-17', symbols: ['2317'] });
+});
+
+test('newsStats 與 newsCell', async () => {
+  const { newsStats, newsCell } = await import('../public/aipick.js');
+  const h = (symbol, up, last, close1, tone) => ({ symbol, asOf: '2026-12-17', upShare1: up, mid1: last, last, close1, ...(tone ? { news: { tone } } : {}) });
+  const hist = [h('A', 0.9, 10, 11, 'up'), h('B', 0.8, 10, 9, 'up'), h('C', 0.7, 10, 9, 'down'), h('D', 0.6, 10, 11, 'flat'), h('E', 0.5, 10, 11), h('^TWII', 1, 10, 11, 'up')];
+  const s = newsStats(hist, { n: 2 });
+  assert.deepEqual(s, { days: 1, bull: { n: 2, up: 1 }, bear: { n: 1, up: 0 }, both: { n: 2, up: 1 }, top: { n: 2, up: 1 } });
+  // 前 n 名用全部股票排：沒有快照的股票也佔名次
+  const s2 = newsStats([h('X', 0.95, 10, 11), ...hist], { n: 2 });
+  assert.deepEqual([s2.both, s2.top], [{ n: 1, up: 1 }, { n: 2, up: 2 }]);
+  assert.equal(newsStats(hist.map(({ news: _, ...r }) => r)).days, 0); // 沒有任何快照的日子不算
+  assert.equal(newsStats([]).days, 0);
+  assert.match(newsCell({ tone: 'up', b: 3, s: 1, n: 0, by: 'claude' }), /class="up".*偏多 <small>3:1/);
+  assert.match(newsCell({ tone: 'none', b: 0, s: 0, n: 0 }), /無新聞<\/td>/);
+  assert.equal(newsCell(null), '<td class="flat">—</td>');
+  assert.equal(newsCell({ tone: '__proto__' }), '<td class="flat">—</td>');
+});
