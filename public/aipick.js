@@ -20,7 +20,7 @@ export function rankPicks(items, n = TOP_N) {
     .filter(([sym, v]) => isStock(sym) && fin(v.upShare1) && fin(v.last) && v.last > 0 && fin(v.mid1 ?? v.mid?.[0]));
   const asOf = ok.reduce((m, [, v]) => (v.asOf > m ? v.asOf : m), '');
   return ok.filter(([, v]) => v.asOf === asOf)
-    .map(([sym, v]) => ({ symbol: sym, name: v.name, asOf: v.asOf, next: v.dates?.[0], last: v.last, up: v.upShare1, exp: (v.mid1 ?? v.mid[0]) / v.last - 1 }))
+    .map(([sym, v]) => ({ symbol: sym, name: v.name, asOf: v.asOf, next: v.dates?.[0], last: v.last, up: v.upShare1, exp: (v.mid1 ?? v.mid[0]) / v.last - 1, news: v.news ?? null }))
     .sort((a, b) => b.up - a.up || b.exp - a.exp)
     .slice(0, n);
 }
@@ -49,6 +49,40 @@ export function hitStats(history, { days = STAT_DAYS, n = TOP_N } = {}) {
     days: dates.length, picks, hits, rate: picks ? hits / picks : null,
     baseRate: all ? allUp / all : null, last: perDay.at(-1) ?? null,
   };
+}
+
+// 新聞傾向的對照：預測當下拍的新聞快照（偏多／偏空）和隔日漲跌是否一致，以及「模型前 n 名且新聞偏多」的命中率。
+// 只看有新聞快照的預測日（最近 days 個）；前 n 名用當天全部股票排（和 hitStats 同一套），再挑出新聞偏多的
+export function newsStats(history, { days = STAT_DAYS, n = TOP_N } = {}) {
+  const byDay = new Map();
+  for (const h of history || []) {
+    if (!isStock(h.symbol) || !fin(h.upShare1) || !fin(h.close1) || !fin(h.last) || !(h.last > 0)) continue;
+    if (!byDay.has(h.asOf)) byDay.set(h.asOf, []);
+    byDay.get(h.asOf).push(h);
+  }
+  const dates = [...byDay.keys()].filter((d) => byDay.get(d).some((r) => r.news)).sort().slice(-days);
+  const cnt = () => ({ n: 0, up: 0 });
+  const out = { days: dates.length, bull: cnt(), bear: cnt(), both: cnt(), top: cnt() };
+  const add = (c, r) => { c.n++; if (r.close1 > r.last) c.up++; };
+  for (const d of dates) {
+    const rows = byDay.get(d);
+    for (const r of rows) {
+      if (r.news?.tone === 'up') add(out.bull, r);
+      else if (r.news?.tone === 'down') add(out.bear, r);
+    }
+    const top = rows.slice().sort((a, b) => b.upShare1 - a.upShare1 || (b.mid1 ?? 0) / b.last - (a.mid1 ?? 0) / a.last).slice(0, n);
+    top.forEach((r) => add(out.top, r));
+    top.filter((r) => r.news?.tone === 'up').forEach((r) => add(out.both, r));
+  }
+  return out;
+}
+
+const NEWS_TXT = { up: ['偏多', 'up'], down: ['偏空', 'down'], flat: ['中性', 'flat'], none: ['無新聞', 'flat'] };
+export function newsCell(nw) {
+  if (!nw || !Object.hasOwn(NEWS_TXT, nw.tone)) return '<td class="flat">—</td>';
+  const [txt, cls] = NEWS_TXT[nw.tone];
+  const title = `利多 ${nw.b | 0} 則、利空 ${nw.s | 0} 則、中性 ${nw.n | 0} 則（${nw.by === 'claude' ? 'AI 判讀' : '關鍵字判讀'}）`;
+  return `<td class="${cls}" title="${esc(title)}">${txt}${nw.tone === 'none' ? '' : ` <small>${nw.b | 0}:${nw.s | 0}</small>`}</td>`;
 }
 
 // 台北時間的盤中狀態：預測日當天才有實際漲跌可對
@@ -99,7 +133,7 @@ function render() {
     if (act != null) { todayN++; if (act > 0) todayHits++; }
     const mark = act == null ? '<span class="flat">—</span>' : act > 0 ? '<span class="up" aria-label="命中">✓</span>' : '<span class="down" aria-label="未命中">✗</span>';
     return `<tr><td>${i + 1}</td><td><a href="#${esc(p.symbol)}">${esc(q?.name || p.name)}</a> <small>${esc(p.symbol)}</small></td>`
-      + `<td>${Math.round(p.up * 100)}%</td><td class="${tone(p.exp)}">${pct(p.exp)}</td>`
+      + `<td>${Math.round(p.up * 100)}%</td><td class="${tone(p.exp)}">${pct(p.exp)}</td>${newsCell(p.news)}`
       + `<td class="${tone(act)}">${act == null ? '—' : pct(act, 2)}</td><td>${mark}</td></tr>`;
   }).join('');
 
@@ -111,10 +145,18 @@ function render() {
     + tile(st.days ? `近 ${st.days} 個預測日命中率` : '過去命中率', st.rate == null ? '累積中' : `${Math.round(st.rate * 100)}%`, st.picks ? `${st.hits} / ${st.picks} 檔次` : '上線後開始累積')
     + tile('同期清單全部股票上漲比例', st.baseRate == null ? '累積中' : `${Math.round(st.baseRate * 100)}%`, '命中率要比這個高，才代表模型有挑股票的能力')
     + `</div>`;
+  const ns = newsStats(history);
+  const rate = (c) => (c.n ? `${Math.round((c.up / c.n) * 100)}%` : '累積中');
+  const cnt = (c, empty) => (c.n ? `${c.up} / ${c.n} 檔次${c.n < 20 ? '（樣本少）' : ''}` : empty);
+  const newsTiles = `<div class="ai-tiles">`
+    + tile('新聞偏多的股票隔日上漲比例', rate(ns.bull), cnt(ns.bull, '新聞快照上線後開始累積'))
+    + tile('新聞偏空的股票隔日上漲比例', rate(ns.bear), cnt(ns.bear, '偏多要明顯高於偏空，新聞才有參考價值'))
+    + tile('模型前 10 名且新聞偏多的命中率', rate(ns.both), ns.both.n ? `${cnt(ns.both)}；同期前 10 名全部 ${rate(ns.top)}` : '和同期前 10 名全部的命中率比較')
+    + `</div>`;
   const lastTxt = st.last ? `<p class="rev-count">上一次（${md(st.last.asOf)} 預測 ${md(st.last.date1)}）命中 <b>${st.last.hits} / ${st.last.n}</b></p>` : '';
 
-  box.innerHTML = tiles + lastTxt
-    + `<div class="tscroll"><table class="qt num ai-t"><thead><tr><th>#</th><th>股票</th><th title="模擬 20 次中，隔天收盤高於起點的比例">模擬上漲比例</th><th title="模擬中間值相對起點的漲跌">預估漲跌</th><th>${ses === 'live' ? '目前漲跌' : '實際漲跌'}</th><th>結果</th></tr></thead><tbody>${rows}</tbody></table></div>`
+  box.innerHTML = tiles + newsTiles + lastTxt
+    + `<div class="tscroll"><table class="qt num ai-t"><thead><tr><th>#</th><th>股票</th><th title="模擬 20 次中，隔天收盤高於起點的比例">模擬上漲比例</th><th title="模擬中間值相對起點的漲跌">預估漲跌</th><th title="名單產生時近期新聞的利多:利空則數">新聞</th><th>${ses === 'live' ? '目前漲跌' : '實際漲跌'}</th><th>結果</th></tr></thead><tbody>${rows}</tbody></table></div>`
     + `<p class="rev-count">${esc(genTxt)}${ses === 'live' ? '・盤中每分鐘更新' : ''}</p>`;
 }
 

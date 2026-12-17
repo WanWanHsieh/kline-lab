@@ -53,6 +53,11 @@ jobs:
       - name: 跑預測
         run: python kronos/predict.py /tmp/Kronos
 
+      - name: 新聞傾向快照（呼叫正式站 /api/news；失敗不影響預測）
+        continue-on-error: true
+        timeout-minutes: 20
+        run: node kronos/news.mjs
+
       - name: 推回 main
         run: |
           git config user.name "kronos-bot"
