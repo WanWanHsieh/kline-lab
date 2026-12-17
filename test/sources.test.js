@@ -298,3 +298,10 @@ test('parseOfficialList 用證交所／櫃買公開資料組出上市櫃清單',
   assert.equal(searchTwList(list, '台積')[0].symbol, '2330');
   assert.deepEqual(parseOfficialList({ twseCo: null, tpexCo: { error: 1 } }), []); // 來源失敗時不丟錯
 });
+
+test('stockListTtl：不完整的股票清單只短暫快取', async () => {
+  const { stockListTtl } = await import('../lib/sources.js');
+  assert.equal(stockListTtl(Object.assign([], { partial: true })), 10 * 60 * 1000);
+  assert.equal(stockListTtl(Object.assign([], { partial: false })), 24 * 3600 * 1000);
+  assert.equal(stockListTtl([]), 24 * 3600 * 1000); // FinMind 備援的清單沒有標記，視為完整
+});
