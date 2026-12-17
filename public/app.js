@@ -10,6 +10,7 @@ import { renderOverview } from './overview.js';
 import { initAccount, saveWatch, mergeWatch, MAX_WATCH, loadPrefs, savePrefs, onAuth, loadVisitStats } from './account.js';
 import { initHot } from './hot.js';
 import { initRevenue } from './revenue.js';
+import { initAiPick } from './aipick.js';
 import { initMarketNews } from './marketnews.js';
 import { dayTradeStats, vwapSeries, dayTradeChecks, cdpZone } from './daytrade.js';
 
@@ -2126,6 +2127,7 @@ document.querySelectorAll('.card > header.fund-head').forEach((head) => {
 });
 initHot({ api });
 initRevenue({ api });
+initAiPick({ api });
 initMarketNews({ api });
 applyTheme();
 applySwap();

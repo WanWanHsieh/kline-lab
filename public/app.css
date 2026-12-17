@@ -626,3 +626,6 @@ table.qt.inst-mkt-t{min-width:0}
 .turn-sum{margin:0 0 8px;font-size:13px}
 .turn-h4{margin:14px 0 4px;font-size:14px}
 .turn-h4 small{font-weight:400;color:var(--muted);font-size:12px}
+.ai-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:0 0 10px}
+.ai-tiles .dt-tile b{font-size:18px}
+.ai-t th:nth-child(2),.ai-t td:nth-child(2){text-align:left}
