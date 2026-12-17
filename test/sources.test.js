@@ -278,3 +278,23 @@ test('parseIntraday30：只留最後 N 個交易日，前面多留一點當起�
   assert.equal(p[1].vol, 2);
   assert.deepEqual(parseIntraday30(r, 1, 100).map((x) => x.price), [3, 4]);
 });
+
+test('parseOfficialList 用證交所／櫃買公開資料組出上市櫃清單', async () => {
+  const { parseOfficialList, searchTwList } = await import('../lib/sources.js');
+  const list = parseOfficialList({
+    twseCo: [{ 公司代號: '2330', 公司簡稱: '台積電 ', 產業別: '24' }, { 公司代號: '9999', 公司簡稱: '怪產業', 產業別: '99' }],
+    tpexCo: [{ SecuritiesCompanyCode: '6488', CompanyAbbreviation: '環球晶', SecuritiesIndustryCode: '24' }],
+    twseDay: [{ Code: '2330', Name: 'TSMC 重複' }, { Code: '0050', Name: '元大台灣50' }, { Code: '030001', Name: '權證' }],
+    tpexDay: [{ SecuritiesCompanyCode: '00679B', CompanyName: '元大美債20年' }, { SecuritiesCompanyCode: '6488', CompanyName: '重複' }],
+  });
+  const by = Object.fromEntries(list.map((x) => [x.symbol, x]));
+  assert.deepEqual(Object.keys(by).sort(), ['0050', '00679B', '2330', '6488', '9999']); // 權證排除
+  assert.deepEqual(by['2330'], { symbol: '2330', name: '台積電', exchange: '上市', isEtf: false, industries: ['半導體業'] });
+  assert.equal(by['6488'].exchange, '上櫃');
+  assert.equal(by['6488'].name, '環球晶'); // 公司基本資料優先
+  assert.deepEqual(by['9999'].industries, []); // 不認得的產業代碼不亂填
+  assert.equal(by['0050'].isEtf, true);
+  assert.equal(by['00679B'].exchange, '上櫃');
+  assert.equal(searchTwList(list, '台積')[0].symbol, '2330');
+  assert.deepEqual(parseOfficialList({ twseCo: null, tpexCo: { error: 1 } }), []); // 來源失敗時不丟錯
+});
