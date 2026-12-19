@@ -10,6 +10,8 @@
 
 👉 https://kline-lab.onrender.com （免費主機：平日台股交易時段保持運作，其他時間第一次開啟需約 30–60 秒喚醒）
 
+> 🎡 更多作品都在 **[小丸童樂園](https://wanwanhsieh.github.io/xiaowantong-park/)**
+
 ![首頁：大盤、市場要聞、自選股與五檔報價](docs/screenshot.png)
 ![個股：綜合評語、日 K 與技術訊號](docs/chart.png)
 
