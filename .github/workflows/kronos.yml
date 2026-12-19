@@ -1,10 +1,17 @@
-# 每個交易日盤後（台北 18:30）跑 Kronos AI 走勢模擬，結果存到 public/data/ 並推回 main，Render 會自動部署。
-# 也可以在 GitHub 的 Actions 頁面按「Run workflow」手動執行。
+# 每個交易日盤後跑 Kronos AI 走勢模擬，結果存到 public/data/ 並推回 main，Render 會自動部署。
+# GitHub 排程常延遲好幾個小時（整點、半點最塞），所以排了 5 個時間，分鐘用冷門的 :17；
+# 那一天的預測已經有了，後面的就跳過（check job），目的是隔天開盤前一定有新名單。
+# 也可以在 GitHub 的 Actions 頁面按「Run workflow」手動執行（手動一律重跑，不跳過）。
 name: Kronos 走勢模擬
 
 on:
   schedule:
-    - cron: '30 10 * * 1-5'
+    # UTC，全部是週一到週五；台北時間分別是 18:17、20:17、22:17、隔天 01:17、隔天 04:17
+    - cron: '17 10 * * 1-5'
+    - cron: '17 12 * * 1-5'
+    - cron: '17 14 * * 1-5'
+    - cron: '17 17 * * 1-5'
+    - cron: '17 20 * * 1-5'
   workflow_dispatch:
 
 permissions:
@@ -15,11 +22,48 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: public/data/kronos.json
+          sparse-checkout-cone-mode: false
+      - name: 這個交易日的預測是不是已經有了
+        id: check
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            let skip = false;
+            if (process.env.EVENT === "schedule") {
+              // 以台北時間算：14:00 以後跑的是「今天」盤後，14:00 以前跑的是「昨天」盤後
+              const tw = new Date(Date.now() + 8 * 3600e3);
+              if (tw.getUTCHours() < 14) tw.setUTCDate(tw.getUTCDate() - 1);
+              const cutoff = Date.UTC(tw.getUTCFullYear(), tw.getUTCMonth(), tw.getUTCDate(), 14 - 8);
+              let gen = 0;
+              try { gen = Date.parse(JSON.parse(fs.readFileSync("public/data/kronos.json", "utf8")).generatedAt) || 0; } catch {}
+              skip = gen >= cutoff;
+              console.log(`上次產生 ${new Date(gen).toISOString()}，這次需要 ${new Date(cutoff).toISOString()} 之後的`);
+            }
+            console.log(skip ? "已經有了，跳過" : "要跑");
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `skip=${skip}\n`);
+          '
+
   predict:
+    needs: check
+    if: needs.check.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
 
       - uses: actions/setup-node@v4
         with:
