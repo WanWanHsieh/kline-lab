@@ -28,7 +28,7 @@
 - `supabase/*.sql`：資料表、RLS、函式（`schema.sql`、`prefs.sql`、`notes.sql`、`revenue_seen.sql`、`visits.sql`、`2026-11-lock-to-service-role.sql`）。
 - `kronos/`：每日預測 Python（`predict.py`）與輸入產生（`build-input.mjs`、`symbols.json`）。
 - `test/`：`node:test` 測試；`testutil/server.js`：測試用伺服器啟動器。
-- `.github/workflows/`：`test.yml`（CI）、`kronos.yml`（每日預測）、`keepalive.yml`（交易時段喚醒 Render）。
+- `.github/workflows/`：`test.yml`（CI）、`kronos.yml`（每日預測）、`keepalive.yml`（平日台北 07:00–23:00 每 5 分鐘喚醒 Render）。
 
 ## 指令
 - `npm test`：`node --test`，需 Node 22。

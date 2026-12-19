@@ -8,7 +8,7 @@
 資料來自證交所、櫃買中心、期交所、公開資訊觀測站等十多個公開來源，伺服器整理、快取後再給前端。
 整套系統跑在免費方案上（Render、Supabase、GitHub Actions），AI 走勢模擬直接在使用者的瀏覽器裡計算，不花任何 API 費用。
 
-👉 https://kline-lab.onrender.com （免費主機：平日台股交易時段保持運作，其他時間第一次開啟需約 30–60 秒喚醒）
+👉 https://kline-lab.onrender.com （免費主機：平日 07:00–23:00 保持運作，其他時間第一次開啟需約 30–60 秒喚醒）
 
 > 🎡 更多作品都在 **[小丸童樂園](https://wanwanhsieh.github.io/xiaowantong-park/)**
 
@@ -26,7 +26,7 @@
 | 多來源資料整合 | 13 個資料模組（`lib/`）把證交所 MIS、TPEx、TAIFEX、MOPS、FinMind、Yahoo、鉅亨網、Google 新聞的不同格式正規化成同一種結構；主要來源失敗時自動改用備援來源（例如月營收：FinMind → 公開資訊觀測站） |
 | 效能 | 伺服器端分層快取（報價 4–5 秒、走勢 20 秒、日 K 10 分鐘、財報 6–12 小時），多人同時開也不會重複打資料來源；文字回應 gzip 壓縮（`app.js` 125 KB → 41 KB），靜態檔用 ETag 做 304 |
 | 瀏覽器端 AI | Kronos 時間序列模型轉成 ONNX，用 `onnxruntime-web` 在 Web Worker 裡執行，畫面不卡；另由 GitHub Actions 每個交易日盤後批次計算清單股票並自動部署 |
-| 零成本維運 | Render 免費方案 750 小時／月由兩個服務共用，用 GitHub Actions 只在交易時段喚醒（約 130 小時／月）；Supabase 用 RLS 讓每個人只能讀寫自己的自選股 |
+| 零成本維運 | Render 免費方案 750 小時／月（整個帳號共用），用 GitHub Actions 只在平日 07:00–23:00 喚醒（約 350 小時／月），留額度給同帳號其他免費服務；Supabase 用 RLS 讓每個人只能讀寫自己的自選股 |
 | 品質 | 193 個 `node:test` 單元／整合測試（資料解析、指標計算、API 伺服器、安全性），每次 push 由 GitHub Actions 自動執行；功能以分支＋Pull Request 合併進 `main` |
 | 安全性 | 對外抓取有 SSRF 防護（`lib/safefetch.js`）、API 限流（`lib/ratelimit.js`）、HSTS 與安全標頭、優雅關機；後端金鑰只存在伺服器環境變數 |
 | 無框架前端 | 原生 ES Modules + [lightweight-charts](https://github.com/tradingview/lightweight-charts)，不需要打包工具；PWA 可加到手機主畫面 |
@@ -48,7 +48,7 @@ flowchart LR
     Y[Yahoo / 鉅亨網 / Google 新聞]
   end
   DB[(Supabase<br/>登入・自選股・提醒)]
-  GA[GitHub Actions<br/>測試・盤後 AI 批次・交易時段喚醒]
+  GA[GitHub Actions<br/>測試・盤後 AI 批次・平日定時喚醒]
 
   UI -- /api/* --> S
   S --> T & M & Y
@@ -98,7 +98,7 @@ npm test       # 執行全部測試
 
 專案根目錄的 `render.yaml` 已設定好（新加坡機房、免費方案、健康檢查 `/healthz`）：Render → New → Blueprint → 選這個 repo → Apply。之後推到 `main` 會自動部署。
 
-Supabase 登入與雲端自選股的設定步驟、交易時段不休眠的排程說明，見 [部署與維運設定](docs/deployment.md)。
+Supabase 登入與雲端自選股的設定步驟、平日不休眠的排程說明，見 [部署與維運設定](docs/deployment.md)。
 
 ## 專案結構
 
@@ -111,7 +111,7 @@ public/models/kronos/  Kronos ONNX 模型
 kronos/                盤後批次計算腳本（GitHub Actions 執行）
 supabase/              資料表與 RLS 權限 SQL
 test/                  node:test 測試
-.github/workflows/     CI 測試、Kronos 盤後批次、交易時段喚醒
+.github/workflows/     CI 測試、Kronos 盤後批次、平日定時喚醒
 ```
 
 ## 主要 API

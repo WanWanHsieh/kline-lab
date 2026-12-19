@@ -23,6 +23,6 @@
 
 anon key 是設計給瀏覽器公開使用的，資料安全靠資料表的 RLS 權限。用 Email 登入時，請在寄出連結的同一台裝置、同一個瀏覽器打開信中的連結。
 
-## 交易時段不休眠
+## 平日不休眠
 
-`.github/workflows/keepalive.yml` 會在週一到週五台北時間 08:00–13:50，每 10 分鐘呼叫一次 `/healthz`，讓 Render 免費方案在台股交易時段不休眠（每月約用 130 小時）。GitHub 排程可能延遲幾分鐘；repo 60 天沒有更新時排程會被自動停用，要到 GitHub 的 Actions 頁面重新啟用。網址改變時記得修改檔案裡的 `SITE_URL`。
+`.github/workflows/keepalive.yml` 會在週一到週五台北時間 07:00–23:00，每 5 分鐘呼叫一次 `/healthz`，讓 Render 免費方案在這段時間不休眠（Render 15 分鐘沒人連就會睡）。每月約用 350 小時；整個帳號 750 小時的免費額度由所有免費 web service 共用，超過時全部停到下個月，所以不要改成 24 小時（約 744 小時）。GitHub 排程可能延遲或略過；repo 60 天沒有更新時排程會被自動停用，要到 GitHub 的 Actions 頁面重新啟用。網址改變時記得修改檔案裡的 `SITE_URL`。
