@@ -218,7 +218,10 @@ function render() {
     + tile('新聞偏空的股票隔日上漲比例', rate(ns.bear), cnt(ns.bear, '偏多要明顯高於偏空，新聞才有參考價值'))
     + tile('模型前 10 名且新聞偏多的命中率', rate(ns.both), ns.both.n ? `${cnt(ns.both)}；同期前 10 名全部 ${rate(ns.top)}` : '和同期前 10 名全部的命中率比較')
     + `</div>`;
-  const lastTxt = st.last ? `<p class="rev-count">上一次（${md(st.last.asOf)} 預測 ${md(st.last.date1)}）命中 <b>${st.last.hits} / ${st.last.n}</b></p>` : '';
+  // 今天這一輪（asOf 起點）的收盤價要等盤後排程寫進歷史，在那之前「上一次」仍是前一輪
+  const pending = (ses === 'live' || ses === 'closed') && st.last && st.last.asOf < asOf
+    ? `；${md(asOf)} 預測 ${md(qd)} 的結果收盤後由排程補上（台北 18:17 起）` : '';
+  const lastTxt = st.last ? `<p class="rev-count">上一次（${md(st.last.asOf)} 預測 ${md(st.last.date1)}）命中 <b>${st.last.hits} / ${st.last.n}</b>${pending}</p>` : '';
 
   box.innerHTML = watchBlock(kronos.items, opts.watch?.(), opts.nameOf) + tiles + newsTiles + lastTxt
     + `<div class="tscroll"><table class="qt num ai-t"><thead><tr><th>#</th><th>股票</th><th title="模擬 20 次中，隔天收盤高於起點的比例">模擬上漲比例</th><th title="模擬中間值相對起點的漲跌">預估漲跌</th><th title="名單產生時近期新聞的利多:利空則數">新聞</th><th>${ses === 'live' ? '目前漲跌' : '實際漲跌'}</th><th>結果</th></tr></thead><tbody>${rows}</tbody></table></div>`
