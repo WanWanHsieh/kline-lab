@@ -119,3 +119,21 @@ test('newsStats 與 newsCell', async () => {
   assert.equal(newsCell(null), '<td class="flat">—</td>');
   assert.equal(newsCell({ tone: '__proto__' }), '<td class="flat">—</td>');
 });
+
+test('modelOf 與 chipModel：自選股的模型資料', async () => {
+  const { modelOf, chipModel } = await import('../public/aipick.js');
+  const items = {
+    2330: { asOf: '2026-12-18', last: 100, upShare1: 0.85, mid1: 101.6, news: { tone: 'up', b: 2, s: 0, n: 1 } },
+    2317: { asOf: '2026-12-17', last: 100, upShare1: 0.9, mid1: 102 }, // 資料落後
+    '^TWII': { asOf: '2026-12-18', last: 100, upShare1: 0.5, mid1: 100 },
+  };
+  const m = modelOf(items, '2330');
+  assert.equal(m.up, 0.85); assert.ok(Math.abs(m.exp - 0.016) < 1e-9);
+  assert.equal(modelOf(items, '2317'), null);
+  assert.equal(modelOf(items, '^TWII'), null);
+  assert.equal(modelOf(items, 'AAPL'), null);
+  assert.equal(modelOf(items, '__proto__'), null);
+  assert.match(chipModel(m, true), /模擬上漲 85%・新聞偏多/);
+  assert.match(chipModel(null, false), /不在模擬清單/);
+  assert.equal(chipModel(null, true), '');
+});
