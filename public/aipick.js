@@ -103,6 +103,44 @@ export function chipModel(m, inList) {
   return `<span class="ai" title="${esc(title)}">模擬上漲 ${Math.round(m.up * 100)}%${news}</span>`;
 }
 
+// 自選股中模擬偏漲／偏跌明顯的股票：上漲比例 ≥ 70% 或預估 ≥ +2% 算偏漲，≤ 30% 或 ≤ −2% 算偏跌；
+// 兩邊條件都碰到（例如比例高但中間值跌）以上漲比例為準。不在清單的另外列出；在清單但資料落後的不列
+export const WATCH_UP = 0.7, WATCH_DOWN = 0.3, WATCH_EXP = 0.02;
+export function watchSplit(items, watch) {
+  const up = [], down = [], out = [];
+  for (const sym of new Set(watch || [])) {
+    if (!(items && Object.hasOwn(items, sym))) { out.push(sym); continue; }
+    const m = modelOf(items, sym);
+    if (!m || !fin(m.exp)) continue;
+    const bull = m.up >= WATCH_UP || m.exp >= WATCH_EXP, bear = m.up <= WATCH_DOWN || m.exp <= -WATCH_EXP;
+    if (!bull && !bear) continue;
+    const row = { symbol: sym, name: items[sym].name, ...m };
+    const isUp = bull && bear ? m.up >= 0.5 : bull;
+    if (isUp) up.push(row); else down.push(row);
+  }
+  up.sort((a, b) => b.up - a.up || b.exp - a.exp);
+  down.sort((a, b) => a.up - b.up || a.exp - b.exp);
+  return { up, down, out };
+}
+
+// nameOf：自選股卡片已載入的中文名稱（kronos.json 的名稱是英文）
+function watchBlock(items, watch, nameOf) {
+  if (!watch?.length) return '';
+  const { up, down, out } = watchSplit(items, watch);
+  const li = (r) => {
+    const news = r.news && Object.hasOwn(NEWS_TXT, r.news.tone) ? `新聞${NEWS_TXT[r.news.tone][0]}` : '';
+    return `<li><a href="#${esc(r.symbol)}">${esc(nameOf?.(r.symbol) || quotes?.[r.symbol]?.name || r.name || r.symbol)}</a> <small>${esc(r.symbol)}</small>`
+      + ` <span>${Math.round(r.up * 100)}%</span> <span class="${tone(r.exp)}">${pct(r.exp)}</span>${news ? ` <small>${news}</small>` : ''}</li>`;
+  };
+  const col = (title, cls, rows) => `<div class="ai-wcol"><h4 class="${cls}">${title}</h4>`
+    + (rows.length ? `<ul>${rows.map(li).join('')}</ul>` : '<p class="rev-count">沒有</p>') + '</div>';
+  const body = up.length || down.length
+    ? `<div class="ai-wgrid">${col('模擬偏漲', 'up', up)}${col('模擬偏跌', 'down', down)}</div>`
+    : '<p class="rev-count">自選股目前沒有明顯偏漲或偏跌</p>';
+  return `<div class="ai-watch"><h3 title="模擬上漲比例 ≥ 70% 或預估漲跌 ≥ +2% 算偏漲；≤ 30% 或 ≤ −2% 算偏跌（模型推算，不是買賣建議）">我的自選股</h3>${body}`
+    + (out.length ? `<p class="rev-count">不在模擬清單：${out.map(esc).join('、')}</p>` : '') + '</div>';
+}
+
 // 共用的 Kronos 資料：自選股與排行面板都用；30 分鐘內不重抓，抓失敗保留舊資料
 let shared = null, sharedAt = 0, sharedP = null;
 export function loadKronos() {
@@ -182,7 +220,7 @@ function render() {
     + `</div>`;
   const lastTxt = st.last ? `<p class="rev-count">上一次（${md(st.last.asOf)} 預測 ${md(st.last.date1)}）命中 <b>${st.last.hits} / ${st.last.n}</b></p>` : '';
 
-  box.innerHTML = tiles + newsTiles + lastTxt
+  box.innerHTML = watchBlock(kronos.items, opts.watch?.(), opts.nameOf) + tiles + newsTiles + lastTxt
     + `<div class="tscroll"><table class="qt num ai-t"><thead><tr><th>#</th><th>股票</th><th title="模擬 20 次中，隔天收盤高於起點的比例">模擬上漲比例</th><th title="模擬中間值相對起點的漲跌">預估漲跌</th><th title="名單產生時近期新聞的利多:利空則數">新聞</th><th>${ses === 'live' ? '目前漲跌' : '實際漲跌'}</th><th>結果</th></tr></thead><tbody>${rows}</tbody></table></div>`
     + `<p class="rev-count">${esc(genTxt)}${ses === 'live' ? '・盤中每分鐘更新' : ''}</p>`;
 }
@@ -225,6 +263,8 @@ function setOpen(on) {
   clearInterval(timer); timer = null;
   if (on) { load(); timer = setInterval(tick, 60 * 1000); }
 }
+// 自選股增減時重畫（面板開著且已有資料才需要）
+export function aiWatchChanged() { if (open && kronos && !loading) render(); }
 export function initAiPick(o) {
   opts = o;
   $('#aiToggle').addEventListener('click', () => setOpen(!open));
