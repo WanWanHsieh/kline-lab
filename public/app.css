@@ -630,3 +630,9 @@ table.qt.inst-mkt-t{min-width:0}
 .ai-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:0 0 10px}
 .ai-tiles .dt-tile b{font-size:18px}
 .ai-t th:nth-child(2),.ai-t td:nth-child(2){text-align:left}
+.ai-watch{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0 0 10px}
+.ai-watch h3{font-size:14px;margin:0 0 6px}
+.ai-wgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.ai-wcol h4{font-size:13px;margin:0 0 4px}
+.ai-wcol ul{list-style:none;margin:0;padding:0;font-size:13px}
+.ai-wcol li{padding:2px 0}

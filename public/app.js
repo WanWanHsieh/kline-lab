@@ -10,8 +10,9 @@ import { renderOverview } from './overview.js';
 import { initAccount, saveWatch, mergeWatch, MAX_WATCH, loadPrefs, savePrefs, onAuth, loadVisitStats } from './account.js';
 import { initHot } from './hot.js';
 import { initRevenue } from './revenue.js';
-import { initAiPick, loadKronos, modelOf, chipModel } from './aipick.js';
+import { initAiPick, loadKronos, modelOf, chipModel, aiWatchChanged } from './aipick.js';
 let kronosItems = null; // 自選股卡片用的 AI 模擬資料（載入後才顯示）
+let aiWatchKey = null; // 上次通知 AI 面板時的自選股清單
 import { initMarketNews } from './marketnews.js';
 import { dayTradeStats, vwapSeries, dayTradeChecks, cdpZone } from './daytrade.js';
 
@@ -974,6 +975,9 @@ function renderTickers() {
     const price = q ? `<span>${fp(q.price, q.price, tw)}</span> <span class="${tone(q.change)}">${pct(q.changePct)}</span>${lim ? `<b class="tk-lim">${lim === 'up' ? '漲停' : '跌停'}</b>` : ''}` : '<span class="flat">—</span>';
     return `<button class="tk${lim ? ` lim-${lim}` : ''}" type="button" data-s="${esc(s)}" aria-pressed="${s === state.symbol}"><span class="c">${esc(s)}</span><span class="n">${esc(q?.name ?? s)}</span><span class="p num">${price}</span>${kronosItems ? chipModel(modelOf(kronosItems, s), Object.hasOwn(kronosItems, s)) : ''}<span class="x" role="button" aria-label="從自選移除 ${esc(s)}" data-rm="${esc(s)}">×</span></button>`;
   }).join('') || '<span class="flat" style="font-size:13px">還沒有自選股，搜尋後按「加入自選」。</span>';
+  // 自選股增減、或中文名稱剛載入時，AI 面板的「我的自選股」區塊跟著更新（價格更新不必重畫）
+  const wk = state.watch.map((s) => (state.quotes.get(s)?.name ? s : `${s}?`)).join(',');
+  if (wk !== aiWatchKey) { aiWatchKey = wk; aiWatchChanged(); }
 }
 
 // 外資在台指期的未平倉淨部位（期交所，前一交易日盤後），附在指數列最後
@@ -2133,7 +2137,7 @@ document.querySelectorAll('.card > header.fund-head').forEach((head) => {
 });
 initHot({ api });
 initRevenue({ api });
-initAiPick({ api });
+initAiPick({ api, watch: () => state.watch, nameOf: (s) => state.quotes.get(s)?.name });
 initMarketNews({ api });
 applyTheme();
 applySwap();

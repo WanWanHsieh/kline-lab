@@ -137,3 +137,25 @@ test('modelOf 與 chipModel：自選股的模型資料', async () => {
   assert.match(chipModel(null, false), /不在模擬清單/);
   assert.equal(chipModel(null, true), '');
 });
+
+test('watchSplit：自選股依門檻分成偏漲／偏跌／不在清單', async () => {
+  const { watchSplit } = await import('../public/aipick.js');
+  const d = '2026-12-18';
+  const items = {
+    A: { asOf: d, name: 'a', last: 100, upShare1: 0.7, mid1: 100.5 },  // 比例剛好 70% → 偏漲
+    B: { asOf: d, name: 'b', last: 100, upShare1: 0.5, mid1: 102 },    // 預估 +2% → 偏漲
+    C: { asOf: d, name: 'c', last: 100, upShare1: 0.3, mid1: 100 },    // 比例 30% → 偏跌
+    D: { asOf: d, name: 'd', last: 100, upShare1: 0.55, mid1: 97.5 },  // 預估 −2.5% → 偏跌
+    E: { asOf: d, name: 'e', last: 100, upShare1: 0.5, mid1: 101 },    // 都沒到 → 不列
+    F: { asOf: d, name: 'f', last: 100, upShare1: 0.8, mid1: 97 },     // 兩邊都碰到 → 依比例算偏漲
+    G: { asOf: '2026-12-17', name: 'g', last: 100, upShare1: 0.9, mid1: 105 }, // 資料落後 → 不列
+    '^TWII': { asOf: d, last: 100, upShare1: 0.9, mid1: 105 },
+  };
+  const r = watchSplit(items, ['E', 'C', 'B', 'A', 'D', 'F', 'G', '^TWII', 'AAPL', 'A', '__proto__']);
+  assert.deepEqual(r.up.map((x) => x.symbol), ['F', 'A', 'B']);
+  assert.deepEqual(r.down.map((x) => x.symbol), ['C', 'D']);
+  assert.deepEqual(r.out, ['AAPL', '__proto__']);
+  assert.equal(r.up[1].name, 'a');
+  assert.deepEqual(watchSplit(null, ['2330']), { up: [], down: [], out: ['2330'] });
+  assert.deepEqual(watchSplit(items, []), { up: [], down: [], out: [] });
+});
