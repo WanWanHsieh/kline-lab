@@ -10,7 +10,8 @@ import { renderOverview } from './overview.js';
 import { initAccount, saveWatch, mergeWatch, MAX_WATCH, loadPrefs, savePrefs, onAuth, loadVisitStats } from './account.js';
 import { initHot } from './hot.js';
 import { initRevenue } from './revenue.js';
-import { initAiPick } from './aipick.js';
+import { initAiPick, loadKronos, modelOf, chipModel } from './aipick.js';
+let kronosItems = null; // 自選股卡片用的 AI 模擬資料（載入後才顯示）
 import { initMarketNews } from './marketnews.js';
 import { dayTradeStats, vwapSeries, dayTradeChecks, cdpZone } from './daytrade.js';
 
@@ -956,6 +957,11 @@ async function loadOverview(force = false) {
   renderOv();
 }
 
+// 自選股卡片的 AI 模擬資料：載入後重畫一次卡片
+const refreshKronos = () => loadKronos().then((k) => { if (k?.items && k.items !== kronosItems) { kronosItems = k.items; renderTickers(); } });
+refreshKronos();
+setInterval(refreshKronos, 30 * 60 * 1000); // 頁面開著跨過新預測時也會更新（loadKronos 本身 30 分鐘才重抓）
+
 function renderTickers() {
   if (state.ov.open) {
     renderOv();
@@ -966,7 +972,7 @@ function renderTickers() {
     // 台股漲停／跌停：卡片整張上漲色／跌色底，並標示文字
     const lim = tw ? limitState(q) : null;
     const price = q ? `<span>${fp(q.price, q.price, tw)}</span> <span class="${tone(q.change)}">${pct(q.changePct)}</span>${lim ? `<b class="tk-lim">${lim === 'up' ? '漲停' : '跌停'}</b>` : ''}` : '<span class="flat">—</span>';
-    return `<button class="tk${lim ? ` lim-${lim}` : ''}" type="button" data-s="${esc(s)}" aria-pressed="${s === state.symbol}"><span class="c">${esc(s)}</span><span class="n">${esc(q?.name ?? s)}</span><span class="p num">${price}</span><span class="x" role="button" aria-label="從自選移除 ${esc(s)}" data-rm="${esc(s)}">×</span></button>`;
+    return `<button class="tk${lim ? ` lim-${lim}` : ''}" type="button" data-s="${esc(s)}" aria-pressed="${s === state.symbol}"><span class="c">${esc(s)}</span><span class="n">${esc(q?.name ?? s)}</span><span class="p num">${price}</span>${kronosItems ? chipModel(modelOf(kronosItems, s), Object.hasOwn(kronosItems, s)) : ''}<span class="x" role="button" aria-label="從自選移除 ${esc(s)}" data-rm="${esc(s)}">×</span></button>`;
   }).join('') || '<span class="flat" style="font-size:13px">還沒有自選股，搜尋後按「加入自選」。</span>';
 }
 

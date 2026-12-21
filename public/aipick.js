@@ -85,6 +85,33 @@ export function newsCell(nw) {
   return `<td class="${cls}" title="${esc(title)}">${txt}${nw.tone === 'none' ? '' : ` <small>${nw.b | 0}:${nw.s | 0}</small>`}</td>`;
 }
 
+// 單一股票在最新一次模擬裡的隔日結果（給自選股用）；不在清單、或資料落後（不是最新起點日）時回傳 null
+export function modelOf(items, sym) {
+  const all = Object.values(items || {}).filter((v) => fin(v.upShare1));
+  const asOf = all.reduce((m, v) => (v.asOf > m ? v.asOf : m), '');
+  const v = items && Object.hasOwn(items, sym) ? items[sym] : null;
+  if (!v || !isStock(sym) || v.asOf !== asOf || !fin(v.upShare1) || !(v.last > 0)) return null;
+  return { up: v.upShare1, exp: (v.mid1 ?? v.mid?.[0]) / v.last - 1, asOf: v.asOf, news: v.news ?? null };
+}
+
+// 自選股卡片上的一行模型資料（中性用語，不是建議）
+export function chipModel(m, inList) {
+  if (!inList) return '<span class="ai" title="這檔不在每日 AI 模擬清單（約 60 檔權值股）">不在模擬清單</span>';
+  if (!m) return '';
+  const news = m.news && Object.hasOwn(NEWS_TXT, m.news.tone) ? `・新聞${NEWS_TXT[m.news.tone][0]}` : '';
+  const title = `以 ${md(m.asOf)} 收盤為起點，模擬 20 次中隔天收盤較高的比例；預估漲跌 ${pct(m.exp)}（模型推算，不是買賣建議）`;
+  return `<span class="ai" title="${esc(title)}">模擬上漲 ${Math.round(m.up * 100)}%${news}</span>`;
+}
+
+// 共用的 Kronos 資料：自選股與排行面板都用；30 分鐘內不重抓，抓失敗保留舊資料
+let shared = null, sharedAt = 0, sharedP = null;
+export function loadKronos() {
+  if (shared && Date.now() - sharedAt < 30 * 60 * 1000) return Promise.resolve(shared);
+  sharedP ??= fetch('/data/kronos.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+    .then((k) => { if (k) { shared = k; sharedAt = Date.now(); } sharedP = null; return shared; });
+  return sharedP;
+}
+
 // 台北時間的盤中狀態：預測日當天才有實際漲跌可對
 export function sessionOf(asOf, quoteDate, now = Date.now()) {
   const tp = new Date(now + 8 * 3600 * 1000);
