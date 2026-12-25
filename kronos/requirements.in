@@ -1,0 +1,10 @@
+# 預測流程直接用到的套件；實際安裝的版本與雜湊值鎖在 requirements.txt
+# 更新：在 kronos 資料夾執行下面這行（要升級就加 --upgrade），發 PR 後「Kronos 套件檢查」會實際試跑
+# uv pip compile requirements.in --python-version 3.11 --python-platform x86_64-manylinux_2_28 --torch-backend cpu --generate-hashes --no-annotate -o requirements.txt
+torch
+numpy
+pandas
+einops
+huggingface_hub
+safetensors
+tqdm

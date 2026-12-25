@@ -1,0 +1,52 @@
+# 改到預測程式或套件版本時，用假資料實際試跑一次，確認裝得起來、跑得完。
+# 只有讀取權限，不會推送任何東西；正式的預測在 kronos.yml。安裝步驟要和它一致。
+name: Kronos 套件檢查
+
+on:
+  pull_request:
+    paths:
+      - 'kronos/predict.py'
+      - 'kronos/requirements.*'
+      - '.github/workflows/kronos*.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: kronos/requirements.txt
+      - run: pip install --require-hashes --extra-index-url https://download.pytorch.org/whl/cpu -r kronos/requirements.txt
+      - run: pip check
+      - name: 下載 Kronos 程式碼（版本和 kronos.yml 相同）
+        run: |
+          sha=$(grep -oE 'checkout [0-9a-f]{40}' .github/workflows/kronos.yml | cut -d' ' -f2)
+          git clone https://github.com/shiyu-coder/Kronos.git /tmp/Kronos
+          git -C /tmp/Kronos checkout "$sha"
+      - name: 用假資料試跑
+        run: |
+          python - <<'PY'
+          import json, math, pandas as pd
+          bars = []
+          for i, d in enumerate(pd.bdate_range(end='2026-01-30', periods=200)):
+              c = 100 + 5 * math.sin(i / 8) + i * 0.05
+              bars.append({'time': d.strftime('%Y-%m-%d'), 'open': c - 0.5, 'high': c + 1, 'low': c - 1, 'close': c, 'volume': 1000 + i})
+          items = [{'symbol': 'TEST', 'name': '測試', 'bars': bars}]
+          json.dump({'lookback': 200, 'items': items}, open('kronos/input.json', 'w'))
+          PY
+          python kronos/predict.py /tmp/Kronos
+          python - <<'PY'
+          import json, math
+          v = json.load(open('public/data/kronos.json', encoding='utf-8'))['items']['TEST']
+          assert len(v['dates']) == 10
+          for lo, mid, hi in zip(v['low'], v['mid'], v['high'], strict=True):
+              assert all(map(math.isfinite, (lo, mid, hi))) and lo <= mid <= hi
+          print('預測結果格式正確', v['mid'])
+          PY
