@@ -82,9 +82,7 @@ jobs:
           cache: pip
           cache-dependency-path: kronos/requirements.txt
       - name: 安裝 PyTorch（CPU 版）與套件
-        run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -r kronos/requirements.txt
+        run: pip install --require-hashes --extra-index-url https://download.pytorch.org/whl/cpu -r kronos/requirements.txt
       - name: 下載 Kronos 程式碼（MIT License，固定版本）
         run: |
           git clone https://github.com/shiyu-coder/Kronos.git /tmp/Kronos

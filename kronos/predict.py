@@ -16,8 +16,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'public', 'data')
 
 inp = json.load(open(os.path.join(ROOT, 'kronos', 'input.json'), encoding='utf-8'))
-tok = KronosTokenizer.from_pretrained('NeoQuasar/Kronos-Tokenizer-base')
-model = Kronos.from_pretrained('NeoQuasar/Kronos-small')
+# revision：固定模型檔的版本，來源更新時不會自動換掉
+tok = KronosTokenizer.from_pretrained('NeoQuasar/Kronos-Tokenizer-base', revision='0e0117387f39004a9016484a186a908917e22426')
+model = Kronos.from_pretrained('NeoQuasar/Kronos-small', revision='901c26c1332695a2a8f243eb2f37243a37bea320')
 predictor = KronosPredictor(model, tok, max_context=512)
 
 items, t0 = {}, time.time()
