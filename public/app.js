@@ -14,6 +14,7 @@ import { initAiPick, loadKronos, modelOf, chipModel, aiWatchChanged } from './ai
 let kronosItems = null; // 自選股卡片用的 AI 模擬資料（載入後才顯示）
 let aiWatchKey = null; // 上次通知 AI 面板時的自選股清單
 import { initMarketNews } from './marketnews.js';
+import { createCandleCache, CANDLE_NOTES } from './idxcandles.js';
 import { dayTradeStats, vwapSeries, dayTradeChecks, cdpZone } from './daytrade.js';
 
 // 綜合評語用到所有區塊的資料，任何一塊更新（含即時報價）都重算
@@ -1522,7 +1523,7 @@ setOvOpen(store.get('kl-ov-open', false));
 
 // 大盤／台指期當日走勢：展開才載入，之後跟著輪詢最多每分鐘更新一次。
 // 後端的時間是「台北時間當成 UTC」，所以這裡一律用 UTC 顯示時:分
-const idxBig = { key: null, c: null, mode: store.get('kl-idx-mode', 'line'), per: store.get('kl-idx-per', 'd'), cand: new Map(), shown: null }; // 放大中的走勢圖；mode：line 走勢／candle K 線
+const idxBig = { key: null, c: null, mode: store.get('kl-idx-mode', 'line'), per: store.get('kl-idx-per', 'd'), shown: null, state: 'ok' }; // 放大中的走勢圖；mode：line 走勢／candle K 線；state：K 線載入狀態
 const idxc = { open: false, series: null, charts: new Map(), at: 0, busy: false, range: store.get('kl-idx-range', '1d') };
 const hhmm = (t) => { const d = new Date(t * 1000); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
 // 走勢圖的時間：當日是秒數（時:分），1 月以上是日期字串或 {year, month, day}（月/日）
@@ -1643,24 +1644,16 @@ function toWeekly(bars) {
   }
   return out;
 }
-// 放大圖的 K 線資料：當日向伺服器拿 5 分 K（1 分鐘內不重抓）；1 月以上直接用日／週線的開高低收
+// 放大圖的 K 線資料：當日向伺服器拿 5 分 K（1 分鐘內不重抓，沒資料或失敗也一樣）；1 月以上直接用日／週線的開高低收
+// 回傳 { list, state }，state 見 idxcandles.js
+const dayCandles = createCandleCache(api);
 function idxCandles(x) {
   if (x.range) {
     const bars = x.points.filter((q) => Number.isFinite(q.open) && Number.isFinite(q.high) && Number.isFinite(q.low))
       .map((q) => ({ time: q.time, open: q.open, high: q.high, low: q.low, close: q.price, vol: q.vol }));
-    return idxWeekly() ? toWeekly(bars) : bars;
+    return { list: idxWeekly() ? toWeekly(bars) : bars, state: bars.length ? 'ok' : 'empty' };
   }
-  const c = idxBig.cand.get(x.key);
-  const had = !!c?.list?.length;
-  if (had && Date.now() - c.at < 60000) return c.list;
-  if (!c?.busy) {
-    idxBig.cand.set(x.key, { list: c?.list ?? [], at: c?.at ?? 0, busy: true });
-    api(`/api/index-candles?key=${encodeURIComponent(x.key)}`)
-      .then((r) => idxBig.cand.set(x.key, { list: r.candles || [], at: Date.now() }))
-      .catch(() => idxBig.cand.set(x.key, { list: c?.list ?? [], at: Date.now() }))
-      .then(() => { if (idxBig.key === x.key && idxBig.mode === 'candle') openIdxBig(x.key, had); });
-  }
-  return had ? c.list : null;
+  return dayCandles(x.key, (keepView) => { if (idxBig.key === x.key && idxBig.mode === 'candle') openIdxBig(x.key, keepView); });
 }
 
 // ---------- 點小圖放大：可縮放、拖曳，游標（手機按住）顯示該時間點的價格與成交量 ----------
@@ -1689,9 +1682,10 @@ function openIdxBig(key, refresh = false) {
   // 日 K／週 K 切換：只有 K 線模式、期間 1～6 個月時顯示
   $('#idxBigPer').hidden = !(idxBig.mode === 'candle' && PER_RANGES.includes(idxc.range));
   $('#idxBigPer').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.p === idxBig.per));
-  const candles = idxBig.mode === 'candle' ? idxCandles(x) : null;
+  const candles = idxBig.mode === 'candle' ? idxCandles(x) : { list: [], state: 'ok' };
   // K 線還在載入（或沒有資料）時先畫走勢線
-  idxBig.shown = candles?.length ? candles : null;
+  idxBig.shown = candles.list.length ? candles.list : null;
+  idxBig.state = candles.state;
   $('#idxBigHead').innerHTML = paintIdx(idxBig.c, x, !refresh || (idxBig.mode === 'candle' && !refresh), idxBig.shown);
   idxBigInfo(null);
 }
@@ -1711,9 +1705,9 @@ function idxBigInfo(prm) {
   }
   const q = !idxBig.shown && prm?.time != null ? x.points.find((pt) => pt.time === prm.time) : null;
   if (!q) {
-    const loading = idxBig.mode === 'candle' && !idxBig.shown ? 'K 線載入中（或暫時沒有資料），先顯示走勢。' : '';
+    const note = CANDLE_NOTES[idxBig.state];
     const unit = !idxBig.shown ? '' : x.range === '5d' ? '每根是 30 分鐘；' : x.range ? `每根是一${idxc.range.endsWith('y') || idxWeekly() ? '週' : '天'}；` : '每根是 5 分鐘；';
-    el.textContent = loading + unit + (matchMedia('(pointer: coarse)').matches ? '兩指縮放、單指左右滑；按住圖可看該時間點的數字' : '滾輪縮放、按住拖曳左右移動；滑鼠移到圖上看該時間點的數字');
+    el.textContent = note + unit + (matchMedia('(pointer: coarse)').matches ? '兩指縮放、單指左右滑；按住圖可看該時間點的數字' : '滾輪縮放、按住拖曳左右移動；滑鼠移到圖上看該時間點的數字');
     return;
   }
   el.innerHTML = `${esc(miniTime(q.time))}・<b class="num ${tone(q.price - base)}">${nf(q.price)}</b>（${pct((q.price - base) / base)}）${volTxt(q.vol)}`;
